@@ -17,6 +17,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ARCHITECTURES = ("x86_64", "aarch64")
 UPDATE_DIRECTORY = ".apk-lock-update"
+# Also used for legacy release locks which predate explicit root metadata.
+LEGACY_ROOT_PACKAGES = ("python3", "iperf3", "iproute2-minimal", "ca-certificates",
+                 "ca-certificates-bundle", "alpine-baselayout", "alpine-keys",
+                 "apk-tools", "busybox-binsh", "musl-utils", "scanelf", "ssl_client")
+ROOT_PACKAGES = LEGACY_ROOT_PACKAGES
+
+
+class DownloadError(ValueError):
+    """Redacted download failure with a machine-readable HTTP status."""
+    def __init__(self, url, reason, attempts, status=None):
+        self.status = status
+        super().__init__(f"APK download failed: {reason}: {url} (attempts: {attempts})")
 
 
 def validate_url(url):
@@ -37,11 +49,13 @@ def validate_url(url):
 def fetch(url):
     validate_url(url)
     for attempt in range(3):
+        status = None
         try:
             with urllib.request.urlopen(url, timeout=30) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
-            retry = error.code in (408, 429, 500, 502, 503, 504)
+            status = error.code
+            retry = status in (408, 429, 500, 502, 503, 504)
             reason = f"HTTP {error.code}"
             error.close()
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
@@ -50,7 +64,7 @@ def fetch(url):
             reason = type(cause).__name__
         if not retry or attempt == 2:
             # Do not echo response bodies, redirect URLs or exception messages.
-            raise ValueError(f"APK download failed: {reason}: {url} (attempts: {attempt + 1})") from None
+            raise DownloadError(url, reason, attempt + 1, status) from None
         time.sleep(2 ** attempt)
 
 
@@ -93,39 +107,56 @@ def check_lock(root=ROOT):
     return count
 
 
-def resolve_lock():
-    lock = {"base": "alpine:3.23.0@sha256:51183f2cfa6320055da30872f211093f9ff1d3cf06f39a0bdb212314c5dc7375", "architectures": {}}
-    for arch in ARCHITECTURES:
-        base = "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/" + arch
-        archive = tarfile.open(fileobj=io.BytesIO(fetch(base + "/APKINDEX.tar.gz")), mode="r:gz")
-        packages, providers = {}, {}
-        for block in archive.extractfile("APKINDEX").read().decode().split("\n\n"):
-            fields = dict(line.split(":", 1) for line in block.splitlines() if ":" in line)
-            if "P" not in fields:
-                continue
-            packages[fields["P"]] = fields
+def resolve_packages(data, roots=ROOT_PACKAGES):
+    """Resolve the dependency closure in one APKINDEX, without downloading APKs.
+
+    Like the lock generator, this follows D/p metadata, not a general apk solver.
+    Installation/signature and version-constraint validation remain apk's job.
+    Ambiguous providers fail instead of depending on index ordering.
+    """
+    packages, providers = {}, {}
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            member = archive.getmember("APKINDEX")
+            if not member.isfile() or member.size > 32 * 1024 * 1024:
+                raise ValueError("Invalid APKINDEX member")
+            content = archive.extractfile(member).read().decode("utf-8")
+        for block in content.strip().split("\n\n"):
+            fields = dict(line.split(":", 1) for line in block.splitlines())
+            name, version = fields["P"], fields["V"]
+            if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9+_.-]*", name) or
+                    not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9+_.~-]*", version) or name in packages):
+                raise ValueError("Invalid/duplicate APKINDEX package")
+            packages[name] = fields
             for item in fields.get("p", "").split():
-                providers[re.split(r"[=<>~]", item)[0]] = fields["P"]
-        # Preserve Alpine's shell provider instead of selecting an arbitrary /bin/sh.
-        providers["/bin/sh"] = "busybox-binsh"
-        providers["cmd:sh"] = "busybox-binsh"
-        # Lock the base package set too: upgrades of musl/busybox must not conflict
-        # with exact-version dependencies of the original base-image utilities.
-        wanted, resolved = ["python3", "iperf3", "iproute2-minimal", "ca-certificates",
-                            "ca-certificates-bundle", "alpine-baselayout", "alpine-keys",
-                            "apk-tools", "busybox-binsh", "musl-utils", "scanelf", "ssl_client"], set()
+                providers.setdefault(re.split(r"[=<>~]", item)[0], set()).add(name)
+        providers["/bin/sh"] = providers["cmd:sh"] = {"busybox-binsh"}
+        wanted, resolved = list(roots), set()
+        if not wanted:
+            raise ValueError("Empty APK roots")
         while wanted:
             dep = re.split(r"[=<>~]", wanted.pop())[0]
             if dep.startswith("!"):
                 continue
-            name = dep if dep in packages else providers[dep]
-            if name in resolved:
-                continue
-            resolved.add(name)
-            wanted.extend(packages[name].get("D", "").split())
+            candidates = {dep} if dep in packages else providers.get(dep, set())
+            if len(candidates) != 1:
+                raise ValueError("Missing or ambiguous APK dependency")
+            name = next(iter(candidates))
+            if name not in resolved:
+                resolved.add(name)
+                wanted.extend(packages[name].get("D", "").split())
+        return {name: packages[name] for name in sorted(resolved)}
+    except (tarfile.TarError, UnicodeError, KeyError, EOFError, OSError, ValueError):
+        raise ValueError("Invalid APKINDEX or unresolved dependency closure") from None
+
+
+def resolve_lock():
+    lock = {"base": "alpine:3.23.0@sha256:51183f2cfa6320055da30872f211093f9ff1d3cf06f39a0bdb212314c5dc7375", "roots": list(ROOT_PACKAGES), "architectures": {}}
+    for arch in ARCHITECTURES:
+        base = "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/" + arch
+        packages = resolve_packages(fetch(base + "/APKINDEX.tar.gz"))
         items = []
-        for name in sorted(resolved):
-            p = packages[name]
+        for name, p in packages.items():
             filename = name + "-" + p["V"] + ".apk"
             url = base + "/" + filename
             digest = hashlib.sha256(fetch(url)).hexdigest()
