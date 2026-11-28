@@ -1,0 +1,42 @@
+name: Weekly Alpine APK monitor
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview report without creating or updating Issues
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: stolas-alpine-apk-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Compare published release and main with Alpine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" != true ]; then args+=(--notify); fi
+          python3 -B tools/monitor_apk.py "${args[@]}" --report /tmp/apk-report.json --summary /tmp/apk-summary.md
+      - name: Publish run summary
+        if: always()
+        run: |
+          if [ -f /tmp/apk-summary.md ]; then
+            cat /tmp/apk-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
