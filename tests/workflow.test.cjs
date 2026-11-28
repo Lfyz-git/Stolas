@@ -24,8 +24,7 @@ for (const status of ['ok', 'server_disagreement', 'low_unconfirmed', 'low_confi
   assert.match(item.text, /23:18:00.*Europe\/Moscow/);
   assert.match(item.text, new RegExp(status));
 }
-assert.match(classify({error: 'secret-raw-error'}, settings('alerts_only'))[0].json.text, /API unavailable/);
-assert.doesNotMatch(classify({error: 'secret-raw-error'}, settings('alerts_only'))[0].json.text, /secret-raw/);
+assert.throws(() => classify({error: 'secret-raw-error'}, settings('alerts_only')), /ошибка связи или тайм-аут/);
 assert.match(classify({...cycle, status: 'low_confirmed', wan_alert: true, confirmation: sample}, settings('alerts_only'))[0].json.text, /low speed confirmed/);
 assert.match(classify({...cycle, status: 'ok'}, settings('every_measurement'))[0].json.text, /fallback: yes/);
 const summary = code('Format summary');
@@ -84,10 +83,40 @@ const unknown = daily({...normal, statuses: {ok: 5, experimental_status: 1}});
 assert.match(unknown.text, /Неизвестный статус \(experimental_status\): 1/);
 assert.doesNotMatch(unknown.text, /Проблем по результатам тестов не выявлено/);
 
-const fail = daily({error: 'secret-token-could-leak'});
-assert.match(fail.text, /Не удалось получить статистику/);
-assert.doesNotMatch(fail.text, /secret-token-could-leak/);
+assert.throws(() => daily({error: 'secret-token-could-leak'}), /ошибка связи или тайм-аут/);
 assert.equal(workflow.nodes.find(n => n.name === 'Daily summary').disabled, true);
 assert.equal(workflow.nodes.find(n => n.name === 'Read summary').parameters.method, 'GET');
 assert.equal(workflow.nodes.find(n => n.name === 'Read summary').parameters.genericAuthType, 'httpHeaderAuth');
 console.log('n8n notification and summary policies passed');
+
+// HTTP failures must fail the execution, without echoing raw responses or keys.
+for (const handler of [r => classify(r, settings('every_measurement')), daily]) {
+  for (const statusCode of [401, 403, 429, 500]) {
+    assert.throws(() => handler({statusCode, body: {error: 'fixture-private-token'}}), error => {
+      assert.match(error.message, new RegExp('HTTP ' + statusCode));
+      assert.doesNotMatch(error.message, /fixture-private-token/);
+      if (statusCode < 404) assert.match(error.message, /Header Auth/);
+      return true;
+    });
+  }
+  assert.throws(() => handler({}), /ответ не содержит/);
+}
+assert.match(classify({statusCode: 200, body: {...cycle, status: 'route_blocked'}}, settings('alerts_only'))[0].json.text, /route_blocked/);
+assert.match(daily({statusCode: 200, body: normal}).text, /Скорость в пределах нормы/);
+const telegram = workflow.nodes.find(n => n.name === 'Telegram alert');
+assert.equal(telegram.parameters.additionalFields.parse_mode, 'HTML');
+const render = new Function('$json', 'return ' + telegram.parameters.text.slice(3, -2));
+for (const text of [
+  'route_blocked server_disagreement _*[]() ~` > # + - = | {}.! & < Узел',
+  classify({...cycle, node: '<Узел & сервер>', status: 'server_disagreement'}, settings('every_measurement'))[0].json.text,
+  daily({...normal, nodes: ['<Узел & сервер>'], statuses: {'новый_<>&': 6}}).text
+]) {
+  const encoded = render({text});
+  assert.doesNotMatch(encoded, /[<>]|&(?!amp;|lt;|gt;)/);
+  assert.equal(encoded.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), text);
+}
+for (const name of ['Run Stolas', 'Read summary']) {
+  const n = workflow.nodes.find(n => n.name === name);
+  assert.equal(n.parameters.options.response.response.fullResponse, true);
+  assert.equal(n.parameters.options.response.response.neverError, true);
+}

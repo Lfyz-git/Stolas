@@ -10,6 +10,7 @@ import copy
 import ipaddress
 import json
 import hashlib
+import os
 import subprocess
 import urllib.parse
 from tools.install import (ask, choice, select_named, propose_port, matching,
@@ -201,17 +202,28 @@ def list_projects(options):
 
 
 def projects_or_import(options):
+    # Workflow access and project administration are separate Public API features.
+    try:
+        page = request_json(options["url"] + "/api/v1", "/workflows?limit=1", options["key"], n8n=True)
+        if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+            raise ValueError("Invalid workflows response")
+    except (RuntimeError, ValueError) as error:
+        ui().result(str(error) if isinstance(error, ServiceRequestError) else "API workflows недоступен.", "warning")
+        return None
     try:
         projects = list_projects(options)
     except (RuntimeError, ValueError) as error:
         ui().result("Не удалось получить проекты n8n." +
                     (" " + str(error) if isinstance(error, ServiceRequestError) else ""), "warning")
         ui().line("Проверьте доступность API проектов в вашей редакции/лицензии n8n и право project:list.")
-        ui().line("Файл подготовлен для ручного импорта; настройки не изменены.")
-        return None
+        if not isinstance(error, ServiceRequestError) or error.status not in (403, 404, 405):
+            ui().line("Файл подготовлен для ручного импорта; настройки не изменены.")
+            return None
+        projects = []
     if not projects:
-        ui().result("Нет доступных проектов n8n. Используйте ручной импорт.", "warning")
-        return None
+        ui().line("Список проектов недоступен или пуст. Community Edition: можно создать workflow в Personal владельца API key без projectId через Public API.")
+        if choice("Использовать Personal или ручной импорт?", ("personal", "export"), "export") != "personal":
+            return None
     return projects
 
 
@@ -255,7 +267,7 @@ def credential_choice(items, kind):
     if not matching_items:
         return None
     names = [c["name"] + " · ID " + c["id"] + (" · " + ", ".join(p["name"] for p in c["projects"]) if c["projects"] else "") for c in matching_items]
-    return select_named("Telegram credential" if kind == "telegramApi" else "Credential доступа к Stolas", matching_items, names, automatic=kind == "telegramApi")
+    return select_named("Telegram credential (проверьте выбранного бота)" if kind == "telegramApi" else "Credential доступа к ЭТОМУ Stolas", matching_items, names, automatic=False)
 
 
 
@@ -280,9 +292,63 @@ def validate_discovered_endpoint(plan, facts, root=ROOT):
 
 
 
+def instance_name(root):
+    path = layout.bounded(root, "config/local.json")
+    if path.is_file():
+        return str(json.loads(path.read_text(encoding="utf-8")).get("node", "stolas-node"))
+    return "stolas-node"  # Legacy installations without local configuration.
+
+
+def header_name(root):
+    return "Stolas API — " + instance_name(root)
+
+
+def show_credential(root, api=None):
+    """Reveal only on a terminal: never into CI, pipes, or diagnostic output."""
+    if os.environ.get("CI") or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        ui().line("Header Auth скрыт вне интерактивного терминала. Повторный показ: stolas integrate n8n --show-credential")
+        return 2
+    api = api if api is not None else read_api(root)
+    ui().line("Используйте токен именно этого экземпляра Stolas; не credential другого инстанса.")
+    # Do not wrap/truncate the value using the terminal layout renderer.
+    print("Type=Header Auth\nCredential=" + header_name(root) + "\nName=Authorization\nValue=Bearer " + api["STOLAS_API_TOKEN"])
+    return 0
+
+
+def import_instructions(root):
+    ui().line("Назначьте credentials явно, даже если n8n подставил их автоматически:")
+    ui().line("Run Stolas → Header Auth: " + header_name(root))
+    ui().line("Read summary → тот же Header Auth этого экземпляра Stolas.")
+    ui().line("Telegram alert → credential выбранного Telegram bot; проверьте имя бота и получателя.")
+    ui().line("Проверка: Manual test должен вернуть результат Stolas (route_blocked — результат, не ошибка авторизации). Выполните также Summary settings → Read summary → Format summary → Telegram alert вручную и проверьте доставку от выбранного бота.")
+    ui().line("HTTP 401/403: исправьте Header Auth; ошибка связи/тайм-аут: проверьте URL и доступ из n8n. До успешной проверки обеих ветвей оставьте workflow неактивным.")
+
+
+def check_assignments(options, state):
+    """Verify server-side references, never infer credential contents from names."""
+    saved = request_json(options["url"] + "/api/v1", "/workflows/" + urllib.parse.quote(state["workflow_id"], safe=""), options["key"], n8n=True)
+    if not isinstance(saved, dict) or not isinstance(saved.get("nodes"), list):
+        raise IntegrationConnectionError("API не вернул узлы workflow. Проверьте workflow:read и назначения в n8n вручную.")
+    if saved.get("active"):
+        ui().result("Workflow активен. Отключите его в n8n до проверки обеих ветвей; мастер не меняет публикацию автоматически.", "warning")
+    nodes = {n.get("name"): n for n in saved["nodes"] if isinstance(n, dict)}
+    expected = state.get("bindings", {})
+    for name, kind in (("Run Stolas", "httpHeaderAuth"), ("Read summary", "httpHeaderAuth"), ("Telegram alert", "telegramApi")):
+        refs = nodes.get(name, {}).get("credentials") or {}
+        ref = refs.get(kind) if isinstance(refs, dict) else None
+        if not isinstance(ref, dict) or not expected.get(name) or str(ref.get("id", "")) != expected[name]:
+            ui().result(name + ": credential отсутствует или не совпадает с выбранным. Исправьте привязку в n8n.", "warning")
+            return False
+    ui().line("Три назначения credentials проверены через API. Содержимое ключей и выполнение ещё не проверены.")
+    return True
+
+
 def workflow(root, options):
     data = json.loads((layout.code_root(root) / "n8n/stolas.json").read_text(encoding="utf-8"))
-    data["name"] = f"Stolas - {options['hours']}h monitoring"
+    data["name"] = f"Stolas — {instance_name(root)} — {options['hours']}h monitoring"
+    data["active"] = False
+    for node in data["nodes"]:
+        node.pop("credentials", None)
     data["settings"]["timezone"] = options["timezone"]
     nodes = {n["name"]: n for n in data["nodes"]}
     nodes["Every 3 hours"]["parameters"]["rule"]["interval"][0]["hoursInterval"] = options["hours"]
@@ -308,7 +374,7 @@ def check_connection(root, options, api, compose):
             raise IntegrationConnectionError("Локальный адрес API Stolas не отвечает с авторизацией. Проверьте привязку IP:порта и состояние Core; адрес подключения n8n пока не проверен") from None
     container = options.get("docker_id") or options.get("docker_container")
     if options.get("topology") == "docker" and container:
-        code = "let s='';process.stdin.on('data',x=>s+=x);process.stdin.on('end',async()=>{try{const p=JSON.parse(s);const r=await fetch(p.url+'/healthz',{headers:{Authorization:'Bearer '+p.token},redirect:'error',signal:AbortSignal.timeout(8000)});const j=await r.json();process.exit(r.status===200&&j.status==='ready'?0:1)}catch{process.exit(1)}})"
+        code = "let s='';process.stdin.on('data',x=>s+=x);process.stdin.on('end',async()=>{try{const p=JSON.parse(s);const r=await fetch(p.url+'/healthz',{headers:{Authorization:'Bearer '+p.token},redirect:'error',signal:AbortSignal.timeout(8000)});if(r.status===401)process.exit(41);if(r.status===403)process.exit(43);const j=await r.json();process.exit(r.status===200&&j.status==='ready'?0:61)}catch{process.exit(60)}})"
         docker = compose[:compose.index("compose")]
         try:
             result = subprocess.run(docker + ["exec", "-i", container, "node", "-e", code], cwd=root, env=clean_env(),
@@ -317,9 +383,13 @@ def check_connection(root, options, api, compose):
         except subprocess.TimeoutExpired:
             raise IntegrationConnectionError("Проверка адреса подключения из n8n превысила 15 секунд; проверьте связность и URL. Локальный адрес API проверен") from None
         if result.returncode:
+            if result.returncode in (41, 43):
+                raise IntegrationConnectionError("n8n Docker: HTTP " + ("401" if result.returncode == 41 else "403") + "; проверьте URL и Header Auth с токеном этого экземпляра Stolas.")
+            if result.returncode == 61:
+                raise IntegrationConnectionError("n8n Docker: API ответил, но Stolas не готов. Проверьте URL и состояние Core.")
             if result.returncode in (126, 127) or "executable file not found" in result.stderr.lower():
                 raise RuntimeError("Node.js недоступен в контейнере n8n. Проверьте HTTP Request через Manual test. Файл: " + str(layout.integration_path(root, "local.json")))
-            raise IntegrationConnectionError("n8n Docker не достигает адреса подключения /healthz. Локальный адрес API проверен; проверьте URL и связность из n8n; контейнер n8n не изменён")
+            raise IntegrationConnectionError("n8n Docker: ошибка связи или тайм-аут /healthz. Локальный адрес API проверен; проверьте URL, DNS, TLS и связность из n8n; контейнер n8n не изменён")
         ui().result("API доступен из контейнера n8n")
     else:
         try:
@@ -334,35 +404,44 @@ def check_connection(root, options, api, compose):
 
 
 def connect_n8n(root, options, api, data, projects=None):
-    template = json.loads(json.dumps(data))
-    for node in template["nodes"]:
+    data = copy.deepcopy(data)
+    data["active"] = False
+    for node in data["nodes"]:
         node.pop("credentials", None)
-    template_sha = hashlib.sha256(json.dumps(template, sort_keys=True).encode()).hexdigest()
+    template_sha = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     local = layout.integration_path(root, "local.json")
     write_private(local, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    import_instructions(root)
     if options["mode"] == "export":
-        ui().result("файл для импорта сохранён: " + str(local))
+        ui().line("Файл для импорта сохранён: " + str(local) + ". Интеграция ещё не проверена.")
+        state_path = layout.integration_path(root, "install-state.json")
+        if state_path.exists() and json.loads(state_path.read_text()).get("workflow_id"):
+            ui().line("Уже зарегистрирован workflow: перенесите изменения в него, сохранив название и пользовательские правки. Не импортируйте второй workflow.")
         return True
     state_path = layout.integration_path(root, "install-state.json")
     state = json.loads(state_path.read_text()) if state_path.exists() else {"url": options["url"], "credentials": []}
     if state.get("url") != options["url"]:
-        raise ValueError("Сохранена другая интеграция. Используйте ручной импорт")
+        raise IntegrationConnectionError("Сохранена другая интеграция. Используйте ручной импорт")
     if state.get("pending"):
-        raise ValueError("Предыдущий запрос мог создать ресурс. Проверьте " + str(state_path) + " и импортируйте файл вручную")
+        raise BindingError("Предыдущий запрос мог создать ресурс. Проверьте " + str(state_path) + " и сопоставьте ID в n8n; повторное создание заблокировано")
     if state.get("workflow_id"):
         if state.get("workflow_timezone") == options["timezone"] and state.get("template_sha256") == template_sha:
-            ui().result("workflow уже подключён; дубликат не создаётся")
-            return True
+            ui().line("Workflow уже создан; дубликат не создаётся. Проверяю назначения credentials.")
+            check_assignments(options, state)
+            ui().line("Готовность требует ручной проверки обеих ветвей в n8n.")
+            return False
         ui().result("Подготовлены новые настройки, но существующий workflow требует ручного обновления.", "warning")
         ui().line("Workflow: " + options["url"] + "/workflow/" + urllib.parse.quote(str(state["workflow_id"]), safe=""))
         ui().line("Файл: " + str(local))
-        ui().line("В n8n сохраните резервную копию workflow, обновите его из файла, проверьте credentials и timezone " + options["timezone"] + ", выполните Manual test и опубликуйте изменения расписания. Новый workflow не создаётся.")
+        ui().line("В n8n сохраните резервную копию workflow и вручную перенесите нужные изменения из файла, сохранив своё название и пользовательские правки. Проверьте credentials и timezone " + options["timezone"] + ", выполните обе ветви вручную и затем опубликуйте изменения расписания. Новый workflow не создаётся.")
         return False
     projects = projects if projects is not None else projects_or_import(options)
-    if not projects:
+    if projects is None:
         return False
     names = [p["name"] + " · ID " + p["id"] for p in projects]
-    if len(projects) == 1:
+    if not projects:
+        project = None  # Public API defaults to the key owner's personal project.
+    elif len(projects) == 1:
         project = select_named("Проект n8n", projects, names)
     else:
         index = ask("Проект n8n", "", integer(1, len(projects)), options=names)
@@ -378,14 +457,24 @@ def connect_n8n(root, options, api, data, projects=None):
         ui().result("Список " + resource + " недоступен: проверьте права API-ключа и версию n8n. Используйте ручной импорт.", "warning")
         return False
     # Explicit ownership/sharing establishes membership; n8n enforces key permissions.
-    items = [c for c in items if any(p["id"] == project["id"] for p in c["projects"])]
+    if project:
+        items = [c for c in items if any(p["id"] == project["id"] for p in c["projects"])]
     telegram = credential_choice(items, "telegramApi")
     if telegram is None:
         ui().result("Telegram credential не найден. Создайте его в n8n и повторите подключение либо импортируйте файл вручную.", "warning")
         return False
     owned = next((c for c in state.get("credentials", []) if c["type"] == "httpHeaderAuth"), None)
-    header = next((c for c in items if owned and c["id"] == owned["id"]), None) or credential_choice(items, "httpHeaderAuth")
-    if header is None:
+    header = next((c for c in items if owned and c["id"] == owned["id"] and c["type"] == "httpHeaderAuth"), None)
+    create_confirmed = False
+    if header is None and any(c["type"] == "httpHeaderAuth" for c in items):
+        ui().line("Имя credential не подтверждает токен этого экземпляра. Новый Header Auth получит текущий токен автоматически.")
+        action = choice("Header Auth для этого экземпляра", ("create", "select", "export"), "create")
+        if action == "export":
+            return False
+        if action == "select":
+            header = credential_choice(items, "httpHeaderAuth")
+        create_confirmed = action == "create"
+    if header is None and not create_confirmed:
         if choice("Создать в n8n credential для доступа к Stolas?", ("create", "export"), "export") != "create":
             return False
     ui().line("Будет создан неактивный workflow. Telegram credential: " + telegram["name"])
@@ -395,10 +484,14 @@ def connect_n8n(root, options, api, data, projects=None):
     if header is None:
         state["pending"] = "httpHeaderAuth"
         write_private(state_path, json.dumps(state) + "\n")
-        created = request_json(base, "/credentials", options["key"], {
-            "name": "Stolas API", "type": "httpHeaderAuth", "projectId": project["id"],
-            "data": {"name": "Authorization", "value": "Bearer " + api["STOLAS_API_TOKEN"]}}, n8n=True)
-        header = {"type": "httpHeaderAuth", "id": str(created["id"]), "name": "Stolas API"}
+        payload = {"name": header_name(root), "type": "httpHeaderAuth",
+                   "data": {"name": "Authorization", "value": "Bearer " + api["STOLAS_API_TOKEN"]}}
+        if project:
+            payload["projectId"] = project["id"]
+        created = request_json(base, "/credentials", options["key"], payload, n8n=True)
+        if not isinstance(created, dict) or not created.get("id"):
+            raise IntegrationConnectionError("API не подтвердил ID credential. Повторный POST заблокирован; проверьте ресурсы в n8n и install-state.json.")
+        header = {"type": "httpHeaderAuth", "id": str(created["id"]), "name": header_name(root)}
         state["credentials"].append(header)
         state.pop("pending")
         write_private(state_path, json.dumps(state) + "\n")
@@ -410,15 +503,18 @@ def connect_n8n(root, options, api, data, projects=None):
     state["pending"] = "workflow"
     write_private(state_path, json.dumps(state) + "\n")
     created = request_json(base, "/workflows", options["key"], payload, n8n=True)
+    if not isinstance(created, dict) or not created.get("id"):
+        raise IntegrationConnectionError("API не подтвердил ID workflow. Повторный POST заблокирован; проверьте ресурсы в n8n и install-state.json.")
     state["workflow_id"] = str(created["id"])
+    state["bindings"] = {"Run Stolas": header["id"], "Read summary": header["id"], "Telegram alert": telegram["id"]}
     state["workflow_timezone"] = options["timezone"]
     state["template_sha256"] = template_sha
     state.pop("pending")
     write_private(state_path, json.dumps(state) + "\n")
-    ui().line("Готово: workflow создан в n8n.")
-    ui().line("Статус: неактивен.")
+    ui().line("Workflow создан; готовность не подтверждена. Статус: неактивен.")
     ui().line("Адрес: " + options["url"] + "/workflow/" + urllib.parse.quote(state["workflow_id"], safe=""))
-    return True
+    check_assignments(options, state)
+    return False
 
 
 def integrate(root, mode=None):
@@ -457,8 +553,10 @@ def integrate(root, mode=None):
             validate_discovered_endpoint({"api": api, "n8n": options}, environment.discover(root), root)
             data = workflow(root, options)
             write_private(layout.integration_path(root, "local.json"), json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            show_credential(root, api)
             projects = projects_or_import(options) if selected_mode == "api" else None
             if selected_mode == "api" and projects is None:
+                import_instructions(root)
                 ui().line("Импорт: " + str(layout.integration_path(root, "local.json")))
                 return 2
             if layout.runtime(root):
@@ -483,8 +581,8 @@ def integrate(root, mode=None):
                 check_connection(root, options, api, compose)
             safe = {k: v for k, v in options.items() if k not in ("key", "bot_token")}
             connected = connect_n8n(root, options, api, data, projects=projects)
-            if connected:
-                write_private(settings, json.dumps(safe, ensure_ascii=False, indent=2) + "\n")
+            # Persist wizard choices even while manual execution checks are pending.
+            write_private(settings, json.dumps(safe, ensure_ascii=False, indent=2) + "\n")
             if not connected:
                 ui().line("Импорт: " + str(layout.integration_path(root, "local.json")))
             return 0 if connected else 2
@@ -492,6 +590,7 @@ def integrate(root, mode=None):
             ui().result("Подключение не завершено. Core продолжает работать.", "warning")
             if isinstance(error, (BindingError, IntegrationConnectionError, ServiceRequestError)):
                 ui().line(str(error))
+            ui().line("До проверки трёх credentials и обеих ветвей оставьте workflow неактивным; инструкция: docs/N8N.md.")
             ui().line("Импортируйте файл вручную: " + str(layout.integration_path(root, "local.json")))
             return 2
 
@@ -500,9 +599,12 @@ def main():
     parser = argparse.ArgumentParser(description="Подключить установленный Stolas Core к n8n")
     parser.add_argument("integration", choices=("n8n",))
     parser.add_argument("--mode", choices=("export", "api"))
+    parser.add_argument("--show-credential", action="store_true")
     parser.add_argument("--root", type=Path, default=ROOT)
     args = parser.parse_args()
     try:
+        if args.show_credential:
+            return show_credential(args.root)
         return integrate(args.root, args.mode)
     except Cancel:
         ui().line("Подключение отменено.")

@@ -624,6 +624,11 @@ def first_test(compose, root):
 class ServiceRequestError(RuntimeError):
     """A fixed diagnostic safe to display without URL, response body or secrets."""
 
+    def __init__(self, message, *, status=None, license_required=False):
+        super().__init__(message)
+        self.status = status
+        self.license_required = license_required
+
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -639,16 +644,31 @@ def request_json(base, path, token, body=None, n8n=False):
     req = urllib.request.Request(base + path, data=payload, headers=headers)
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
-            return json.load(response)
+            result = json.load(response)
+            if not isinstance(result, dict):
+                raise ValueError("Expected JSON object")
+            return result
     except urllib.error.HTTPError as error:
+        license_required = False
         try:
-            if 300 <= error.code < 400:
+            # Recognize only this known license failure; never echo server text.
+            if n8n and error.code == 403:
+                try:
+                    raw = error.read(8192)
+                except OSError:
+                    raw = b""
+                license_required = (b"Your license does not allow for feat:projectRole:admin" in raw)
+            if license_required:
+                message = "HTTP 403: лицензия n8n не разрешает feat:projectRole:admin; scope project:list этого не меняет."
+            elif error.code in (401, 403):
+                message = f"HTTP {error.code}: авторизация отклонена. Проверьте " + ("API key n8n и права доступа." if n8n else "Header Auth: Authorization и Bearer с токеном этого экземпляра Stolas.")
+            elif 300 <= error.code < 400:
                 message = "Сервис вернул перенаправление; запрос с ключом не перенаправлен. Укажите конечный URL."
             else:
                 message = f"Сервис ответил HTTP {error.code}. Проверьте URL, API key и права доступа."
         finally:
             error.close()
-        raise ServiceRequestError(message) from None
+        raise ServiceRequestError(message, status=error.code, license_required=license_required) from None
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         reason = error.reason if isinstance(error, urllib.error.URLError) else error
         if isinstance(reason, ssl.SSLCertVerificationError):

@@ -232,6 +232,7 @@ def main():
     integration = sub.add_parser("integrate", help="подключить необязательную интеграцию")
     integration.add_argument("client", choices=("n8n",))
     integration.add_argument("--mode", choices=("export", "api"))
+    integration.add_argument("--show-credential", action="store_true", help="показать Header Auth этого экземпляра только в терминале")
     removal = sub.add_parser("uninstall", help="удалить приложение")
     removal.add_argument("--purge", action="store_true", help="включая историю и настройки; требуется подтверждение")
     command = sub.add_parser("command", help="настроить необязательную команду в PATH")
@@ -275,7 +276,9 @@ def main():
             from tools.deploy import deploy
             return deploy(root, root, action="reconfigure" if args.action == "configure" else "rollback")
         if args.action == "integrate":
-            from tools.integrate import integrate
+            from tools.integrate import integrate, show_credential
+            if args.show_credential:
+                return show_credential(root)
             return integrate(root, args.mode)
         if args.action == "diagnose":
             facts = environment.discover(root)
