@@ -390,10 +390,17 @@ def runtime_files(source):
         manifest = read_json(layout.bounded(source, ".stolas/state/managed.json"))
         return {name: layout.bounded(source, name) for name in manifest.get("files", [])}
     result = {}
+    bundle_files = {"config/apk/README", "config/apk/BUNDLED"}
+    lock = read_json(source / "config/apk.lock.json")
+    for arch in ("x86_64", "aarch64"):
+        for package in lock.get("architectures", {}).get(arch, []):
+            bundle_files.add(f"config/apk/{arch}/{package['name']}-{package['version']}.apk")
     for name in inventory(source):
         if name.startswith("agent/") and name.endswith(".py"):
             result[".stolas/build/" + name] = source / name
         if name in ("Dockerfile", ".dockerignore", "LICENSE", "config/example.json", "config/apk.lock.json", "config/apk-aarch64.lock", "config/apk-x86_64.lock", "tools/install-apk.sh"):
+            result[".stolas/build/" + name] = source / name
+        if name in bundle_files:
             result[".stolas/build/" + name] = source / name
         installer_names = {"tools/deploy.py", "tools/install.py", "tools/manage.py", "tools/resources.py", "tools/layout.py", "tools/environment.py", "tools/terminal.py", "tools/progress.py", "tools/integrate.py", "tools/entrypoints.py", "tools/diagnostics.py", "tools/timezones.py", "tools/legacy-v0.4.0.json"}
         if name in installer_names or name in ("tools/install-docker.sh", "agent/config.py", "agent/__init__.py", "config/example.json", "n8n/stolas.json", "LICENSE"):

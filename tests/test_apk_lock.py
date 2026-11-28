@@ -4,8 +4,11 @@ import hashlib
 import http.client
 import io
 import json
+import os
+import shutil
 import socket
 import ssl
+import subprocess
 from pathlib import Path
 import tempfile
 import tarfile
@@ -120,6 +123,87 @@ class ApkLockTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHA-256 mismatch: x86_64/test-package"):
                 lock_apk.check_lock(self.root)
         self.assertEqual(self.snapshot(), before)
+
+    def test_release_bundle_survives_cdn_404_and_rejects_damage(self):
+        from tools import deploy, package_release
+        for packages in self.lock["architectures"].values():
+            packages[0].update(name="libcrypto3", version="3.5.9-r0")
+            arch = packages[0]["url"].split("/")[-2]
+            packages[0]["url"] = f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/{arch}/libcrypto3-3.5.9-r0.apk"
+        lock_apk.write_lock(self.lock, self.root)
+        (self.root / "compose.yaml").write_text("services:\n  stolas:\n    image: stolas:0.6.7\n")
+        for name in ("bootstrap.sh", "install.sh", "README.md", "tools/lock_apk.py", "tools/install-apk.sh"):
+            path = self.root / name
+            path.parent.mkdir(exist_ok=True)
+            shutil.copy2(ROOT / name, path)
+        # No private files should enter the archive.
+        (self.root / ".env").write_text("synthetic-private-value")
+        output = self.root / "release"
+        with patch.object(lock_apk, "fetch", return_value=self.payload) as fetch:
+            archive = package_release.package(self.root, output, "v0.6.7")
+            self.assertEqual(fetch.call_count, 2)
+        with self.assertRaisesRegex(ValueError, "never overwritten"):
+            package_release.package(self.root, output, "v0.6.7")
+        self.assertEqual((output / "SHA256SUMS").read_text().split()[0], hashlib.sha256(archive.read_bytes()).hexdigest())
+        with tarfile.open(archive) as tar:
+            self.assertNotIn("Stolas-v0.6.7/.env", tar.getnames())
+            tar.extractall(self.root / "unpacked", filter="data")
+        source = self.root / "unpacked/Stolas-v0.6.7"
+        # Retention on the CDN expires AFTER publication. Local verification and
+        # the real shell installer must still succeed on both architectures.
+        with patch.object(lock_apk, "fetch", side_effect=ValueError("HTTP 404")) as fetch:
+            self.assertEqual(lock_apk.check_lock(source), 2)
+            fetch.assert_not_called()
+        target = self.root / "installation"
+        target.mkdir()
+        deploy.stage_sources(source, target, "v0.6.7", "fixture")
+        build = target / ".stolas/build"
+        for arch in lock_apk.ARCHITECTURES:
+            with self.subTest(arch=arch):
+                self.run_apk_script(build, arch, expected=1, reason="download", bundled=False)
+                self.run_apk_script(build, arch, expected=0)
+                payload = build / f"config/apk/{arch}/libcrypto3-3.5.9-r0.apk"
+                payload.write_bytes(b"corrupt")
+                self.run_apk_script(build, arch, expected=1, reason="checksum")
+                payload.unlink()
+                self.run_apk_script(build, arch, expected=1, reason="missing")
+
+    def run_apk_script(self, source, arch, expected, reason="", bundled=True):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "bin"
+            binary.mkdir()
+            apk = binary / "apk"
+            apk.write_text('#!/bin/sh\nif [ "$1" = --print-arch ]; then echo ' + arch +
+                           '; else [ "$1 $2" = "add --no-network" ] || exit 9; touch "' + str(work / "installed") + '"; fi\n')
+            wget = binary / "wget"
+            wget.write_text('#!/bin/sh\ntouch "' + str(work / "downloaded") + '"\necho "wget: server returned error: HTTP/1.1 404 Not Found" >&2\nexit 1\n')
+            apk.chmod(0o755)
+            wget.chmod(0o755)
+            for path in (source / "config").glob("apk-*.lock"):
+                shutil.copy2(path, work / path.name)
+            shutil.copytree(source / "config/apk", work / "apk-bundle")
+            if not bundled:
+                (work / "apk-bundle/BUNDLED").unlink()
+            # Relocate only the fixed /tmp workspace; execute the production sh.
+            script = (ROOT / "tools/install-apk.sh").read_text().replace("/tmp/", str(work) + "/")
+            result = subprocess.run(["sh"], input=script, text=True, capture_output=True,
+                                    env={**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"]})
+            self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+            self.assertEqual((work / "installed").exists(), expected == 0)
+            self.assertEqual((work / "downloaded").exists(), not bundled,
+                             "Only development checkouts may download from the CDN")
+            if reason:
+                self.assertIn("STOLAS_APK_ERROR " + reason + " " + arch, result.stderr)
+
+    def test_bundle_failure_never_produces_release(self):
+        for arch, packages in self.lock["architectures"].items():
+            packages[0]["url"] = f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/{arch}/test-package-1-r0.apk"
+        lock_apk.write_lock(self.lock, self.root)
+        with patch.object(lock_apk, "fetch", side_effect=[self.payload, ValueError("HTTP 404")]):
+            with self.assertRaisesRegex(ValueError, "404"):
+                lock_apk.bundle(self.root)
+        self.assertFalse((self.root / "config/apk/BUNDLED").exists())
 
     def test_interrupted_publication_restores_every_original(self):
         before = self.snapshot()

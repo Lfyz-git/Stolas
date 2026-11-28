@@ -12,15 +12,15 @@ c8fa78ac30761d2dc47d5db7b9056a3b5cfdd565af173a4be1e4449a6b7fd664 https://dl-cdn.
 0a1a013c18c3ef007791bf68f86e5b27764a208e0836b8cd4c56cf222695e6fa https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libapk-3.0.9-r0.apk
 9995840a76ac97ec006259391b7a81b73b73c5cf2f462bf12bb2250afbf665b9 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libbz2-1.0.8-r6.apk
 d81631e1a710f3851246516e37aeeaa875b3c921a130c1210e3643a7e24e3b2d https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcap2-2.78-r0.apk
-9c82c86f051f3372445ecdbae5068ccc39dbc423ba8f779eaa84549fef1cfc77 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.9-r0.apk
+d155b548ac35f48823acc704184baa463bd86c4f59ea93aca5e8120f98902c9f https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.9-r1.apk
 5dffa764cff5a2858ec3279174e467fba2b2011dc3550e934a15e72e5ee01d19 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libelf-0.194-r0.apk
-3a9ab8d1b66d1b76c6b41d24501ab61057efa3993f7b85cf3ff043b749e06e6e https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libexpat-2.10.0-r0.apk
-0b3473a1468bed5fbb913a1ffa121e253080b21b013fe47e0300bd7e85224e76 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libffi-3.5.2-r0.apk
+53dd39ba2dff70c2252ea81ee727289341ea28735e8e2d4f3664f9e5e5c21763 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libexpat-2.11.0-r0.apk
+8d470601a29ab4ed913f7c3e96e02f091f67fe1bb8808c19c13c5b6f4a165b13 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libffi-3.8.2-r0.apk
 4279d14cbf43311312d3a7d43619f4c15ede2e46d5608ba421ed157ded57c700 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-15.2.0-r2.apk
 48474dde0d30a3c2e6de3f1e17b4b2eeb3f165f4655c2a4db394cdc500e90d44 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libmnl-1.0.5-r2.apk
 233f20a6d64d87afbc4b03ad3e7508f5d56af747508c395ba7a6c5f1033b15f0 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libncursesw-6.5_p20251123-r0.apk
 43b7346857c51ef2426fc4953177d4fa0ef4703d412215744fcd4bc96e6facfd https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libpanelw-6.5_p20251123-r0.apk
-b5ad11f5955b3b7ddfd8c32e8c1fdd79878d208bb4dfa9bbd8f35ddc59187242 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.9-r0.apk
+4048fc08e315f235f3c7cf8b89532cfcb167edbb343299b158761966ad101b17 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.9-r1.apk
 d4be2967a06d78b499f5e136323f4ebe51ad367b381933b3369539499c4f5752 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libstdc++-15.2.0-r2.apk
 51554fc6064cc7e595c9f331e6ea4ca87b62aad0d08b9bb9b441655a994a92e1 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/mpdecimal-4.0.1-r0.apk
 d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk
@@ -33,4 +33,4 @@ ee9a8106067ead36b8930f5ccdb3e515574871ac8e07f88cc7bab7049effc945 https://dl-cdn.
 50a3c346ad8b095c901dc6ccd12ecce9f7031a740f451b31fbea7ee401eca382 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ssl_client-1.37.0-r30.apk
 3c8cc415e88c2a097543d9ee828081ec1905e7d0f57a319c8896269b0e00a672 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/xz-libs-5.8.4-r0.apk
 22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk
-d5fcc58f7f071a5658d97b09838668e4443203217631992915b8e60656904104 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zstd-libs-1.5.7-r2.apk
+6b4ba996d4d41a361bd7d1fd2cd0fedd2436d3cec5fc944d7b489ad7f5621960 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zstd-libs-1.6.0-r1.apk

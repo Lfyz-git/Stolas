@@ -515,7 +515,19 @@ def run(args, root, capture=True, check=True, progress=None, timeout=900):
     else:
         result = subprocess.run(args, cwd=root, env=clean_env(), text=True, encoding="utf-8", capture_output=capture, timeout=timeout)
     if check and result.returncode:
-        raise RuntimeError(f"Команда завершилась с кодом {result.returncode}. Проверьте Docker; полный лог сборки: docker compose --progress plain build stolas из каталога установки.")
+        detail = ""
+        if "build" in args:
+            from tools.diagnostics import build_failure
+            from tools.deploy import atomic_json
+            detail = build_failure(result)
+            diagnostic = layout.bounded(root, ".stolas/state/build-error.json")
+            try:
+                atomic_json(diagnostic, {"exit_code": result.returncode, "reason": detail})
+                detail += ". Диагностика: " + str(diagnostic)
+            except OSError:
+                detail += ". Не удалось сохранить диагностику"
+            detail = " " + detail
+        raise RuntimeError(f"Команда завершилась с кодом {result.returncode}." + detail)
     return result
 
 
