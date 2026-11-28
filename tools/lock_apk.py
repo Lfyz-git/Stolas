@@ -1,4 +1,4 @@
-"""Resolve reviewed APK pins, or verify their availability without changing them."""
+"""Resolve reviewed APK pins, bundle release payloads, or verify their integrity."""
 import argparse
 import hashlib
 import http.client
@@ -8,6 +8,7 @@ import re
 import shutil
 import ssl
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -72,8 +73,8 @@ def lock_text(packages):
     return "".join(p["sha256"] + " " + p["url"] + "\n" for p in packages)
 
 
-def check_lock(root=ROOT):
-    """GET and hash every pinned payload; never resolve an index or rewrite pins."""
+def read_lock(root=ROOT):
+    """Validate metadata before fetching or consuming any payload."""
     if (root / "config" / UPDATE_DIRECTORY).exists():
         raise ValueError("APK lock update is in progress or incomplete; inspect config/.apk-lock-update")
     lock = json.loads((root / "config/apk.lock.json").read_text())
@@ -98,13 +99,57 @@ def check_lock(root=ROOT):
             parsed = validate_url(p["url"])
             if not parsed.path.endswith(f"/{arch}/{p['name']}-{p['version']}.apk"):
                 raise ValueError(f"APK URL does not match package version/architecture: {arch}/{p['name']}")
+    return lock
+
+
+def check_lock(root=ROOT):
+    """Verify bundled payloads, or GET existing pins in a development checkout."""
+    lock = read_lock(root)
+    bundled = (root / "config/apk/BUNDLED").is_file()
     count = 0
     for arch, packages in lock["architectures"].items():
         for p in packages:
-            if hashlib.sha256(fetch(p["url"])).hexdigest() != p["sha256"]:
+            if bundled:
+                path = root / "config/apk" / arch / (p["name"] + "-" + p["version"] + ".apk")
+                if not path.is_file() or path.is_symlink():
+                    raise ValueError(f"Bundled APK missing or not a regular file: {arch}/{p['name']}")
+                payload = path.read_bytes()
+            else:
+                payload = fetch(p["url"])
+            if hashlib.sha256(payload).hexdigest() != p["sha256"]:
                 raise ValueError(f"APK SHA-256 mismatch: {arch}/{p['name']}: {p['url']}")
             count += 1
     return count
+
+
+def bundle(root=ROOT):
+    """Archive reviewed bytes for BOTH architectures; publish only a complete set."""
+    lock = read_lock(root)
+    destination = root / "config/apk"
+    for packages in lock["architectures"].values():
+        for p in packages:
+            parsed = validate_url(p["url"])
+            if parsed.netloc != "dl-cdn.alpinelinux.org" or not parsed.path.startswith("/alpine/"):
+                raise ValueError("Release APK must come from the official Alpine CDN")
+    if (destination / "BUNDLED").exists():
+        check_lock(root)
+        return
+    with tempfile.TemporaryDirectory(prefix="apk-bundle-", dir=root / "config") as temporary:
+        staging = Path(temporary)
+        for arch, packages in lock["architectures"].items():
+            (staging / arch).mkdir()
+            for p in packages:
+                payload = fetch(p["url"])
+                if hashlib.sha256(payload).hexdigest() != p["sha256"]:
+                    raise ValueError(f"APK SHA-256 mismatch: {arch}/{p['name']}")
+                (staging / arch / (p["name"] + "-" + p["version"] + ".apk")).write_bytes(payload)
+        # This runs only in a disposable release staging tree. A failed download
+        # never leaves a marker which could enable a partial offline installation.
+        destination.mkdir(exist_ok=True)
+        for arch in ARCHITECTURES:
+            (staging / arch).replace(destination / arch)
+        (destination / "BUNDLED").write_text("1\n")
+
 
 
 def resolve_packages(data, roots=ROOT_PACKAGES):
@@ -209,11 +254,15 @@ def write_lock(lock, root=ROOT):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true",
-                        help="download and verify existing pins for both architectures; do not update")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true",
+                      help="verify bundled APKs or download existing pins for both architectures; do not update")
+    mode.add_argument("--bundle", action="store_true", help="archive locked APKs in config/apk for a release")
     args = parser.parse_args(argv)
     try:
-        if args.check:
+        if args.bundle:
+            bundle()
+        elif args.check:
             print(f"APK lock: {check_lock()} payloads verified")
         else:
             write_lock(resolve_lock())

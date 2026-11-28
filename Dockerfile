@@ -2,6 +2,7 @@
 FROM alpine:3.23.0@sha256:51183f2cfa6320055da30872f211093f9ff1d3cf06f39a0bdb212314c5dc7375
 COPY config/apk.lock.json /tmp/apk.lock.json
 COPY config/apk-*.lock /tmp/
+COPY config/apk/ /tmp/apk-bundle/
 # BusyBox wget and sha256sum bootstrap without an unpinned package install.
 COPY tools/install-apk.sh /tmp/install-apk.sh
 RUN sh /tmp/install-apk.sh && rm /tmp/install-apk.sh /tmp/apk.lock.json \

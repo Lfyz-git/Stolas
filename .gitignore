@@ -7,6 +7,8 @@ __pycache__/
 .coverage
 *.log
 dist/
+config/apk/BUNDLED
+config/apk/*/*.apk
 .docker-client/
 *.bak-*
 .stolas-*

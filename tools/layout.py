@@ -120,7 +120,7 @@ def private_dir(path):
     os.chmod(path, 0o700)
 
 
-STATE_FILES = ("managed.json", "transaction.json", "resources.json", "handover.json", "identity.json", "draft.json", "progress.json", "status.json", "install.lock", "entrypoint.json", "error.json")
+STATE_FILES = ("managed.json", "transaction.json", "resources.json", "handover.json", "identity.json", "draft.json", "progress.json", "status.json", "install.lock", "entrypoint.json", "error.json", "build-error.json")
 
 
 def access_report(root):
