@@ -7,11 +7,20 @@ def node(name, type_, version, position, parameters, **extra):
     return dict(id=name.lower().replace(" ", "-"), name=name, type="n8n-nodes-base." + type_, typeVersion=version, position=position, parameters=parameters, **extra)
 
 
-CLASSIFY = r"""const r = $json;
+RESPONSE = r"""const response = $json || {};
+const status = Number(response.statusCode || response.error?.httpCode || response.error?.statusCode || 0);
+if (status === 401 || status === 403) throw new Error(`Stolas: HTTP ${status}; проверьте Header Auth: Authorization, Bearer и токен ЭТОГО экземпляра.`);
+if (status && (status < 200 || status >= 300)) throw new Error(`Stolas: HTTP ${status}; запрос отклонён API. Проверьте состояние Core; результат измерения не получен.`);
+if (response.error) throw new Error('Stolas: ошибка связи или тайм-аут. Проверьте URL, DNS, TLS и доступ из n8n; результат не получен.');
+const r = status ? response.body : response;
+if (!r || typeof r !== 'object') throw new Error('Stolas: некорректный ответ API. Проверьте URL.');
+"""
+
+CLASSIFY = RESPONSE + r"""
+if (!r.status || !r.id) throw new Error('Stolas: ответ не содержит результата измерения. Проверьте URL и Core.');
 const settings = $('Settings').first().json;
 const policy = settings.notificationMode || 'alerts_only';
 const reply = text => [{json: {text, chatId: settings.chatId}}];
-if (r.error) return reply('Stolas: API unavailable or request rejected. WAN state is unknown.');
 const bad = ['route_blocked', 'unavailable'].includes(r.status);
 if (policy !== 'every_measurement' && r.wan_alert !== true && !bad) return [];
 const p = r.primary;
@@ -36,13 +45,10 @@ text += `\nCycle: ${r.id || 'unknown'}`;
 return reply(text);
 """
 
-SUMMARY = r"""const r = $json || {};
+SUMMARY = RESPONSE + r"""
+if (!Number.isFinite(r.count) || !r.statuses || typeof r.statuses !== 'object') throw new Error('Stolas: ответ не содержит суточной статистики. Проверьте URL и Core.');
 const settings = $('Summary settings').first().json;
 const reply = text => [{ json: { text, chatId: settings.chatId } }];
-
-if (r.error) {
-  return reply('🚫 Stolas · Суточный отчёт\n\nНе удалось получить статистику от Stolas. Состояние соединения неизвестно.\nПроверьте доступность API.');
-}
 
 const counts = r.statuses && typeof r.statuses === 'object' ? r.statuses : {};
 const count = key => Math.max(0, Number(counts[key]) || 0);
@@ -129,7 +135,7 @@ def build(options=None):
     cfg.update(options or {})
     settings = {"jsCode": "return [{json: " + json.dumps(cfg, ensure_ascii=False) + "}];"}
     auth = {"authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth"}
-    response = {"response": {"responseFormat": "json"}}
+    response = {"response": {"responseFormat": "json", "fullResponse": True, "neverError": True}}
     nodes = [
         node("Every 3 hours", "scheduleTrigger", 1.2, [0, 0], {"rule": {"interval": [{"field": "hours", "hoursInterval": 3}]}}),
         node("Manual test", "manualTrigger", 1, [0, 180], {}),
@@ -140,7 +146,7 @@ def build(options=None):
         node("Summary settings", "code", 2, [240, 400], settings),
         node("Read summary", "httpRequest", 4.2, [480, 400], {"method": "GET", "url": "={{ $json.endpoint + '/v1/summary/daily' }}", **auth, "options": {"timeout": 30000, "response": response}}, onError="continueRegularOutput"),
         node("Format summary", "code", 2, [720, 400], {"jsCode": SUMMARY}),
-        node("Telegram alert", "telegram", 1.2, [960, 0], {"chatId": "={{ $json.chatId }}", "text": "={{ $json.text }}", "additionalFields": {"appendAttribution": False}}),
+        node("Telegram alert", "telegram", 1.2, [960, 0], {"chatId": "={{ $json.chatId }}", "text": "={{ String($json.text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}", "additionalFields": {"appendAttribution": False, "parse_mode": "HTML"}}),
     ]
     connections = {}
     for source, target in [("Every 3 hours", "Settings"), ("Manual test", "Settings"), ("Settings", "Run Stolas"), ("Run Stolas", "Classify result"), ("Classify result", "Telegram alert"), ("Daily summary", "Summary settings"), ("Summary settings", "Read summary"), ("Read summary", "Format summary"), ("Format summary", "Telegram alert")]:

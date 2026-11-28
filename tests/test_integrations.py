@@ -51,15 +51,16 @@ class IntegrationTests(unittest.TestCase):
             dict(id="header", name="Stolas", type="httpHeaderAuth", shared=[dict(project=dict(id="chosen"))]),
         ]
         responses = [
+            dict(data=[]),
             dict(data=[dict(id="empty", name="Empty")], nextCursor="page/2"),
             dict(data=[dict(id="chosen", name="Chosen")]),
-            dict(data=credentials), dict(id="workflow"),
+            dict(data=credentials), dict(id="workflow"), {"nodes": []},
         ]
-        with patch.object(integrate, "request_json", side_effect=responses) as request, patch("builtins.input", side_effect=["2", "1", "connect"]):
-            self.assertTrue(integrate.connect_n8n(self.root, self.options, self.api, self.data))
+        with patch.object(integrate, "request_json", side_effect=responses) as request, patch("builtins.input", side_effect=["2", "1", "select", "1", "connect"]):
+            self.assertFalse(integrate.connect_n8n(self.root, self.options, self.api, self.data))
         self.assertEqual([c.args[1] for c in request.call_args_list], [
-            "/projects?limit=100", "/projects?limit=100&cursor=page%2F2", "/credentials?limit=100", "/workflows"])
-        payload = request.call_args_list[-1].args[3]
+            "/workflows?limit=1", "/projects?limit=100", "/projects?limit=100&cursor=page%2F2", "/credentials?limit=100", "/workflows", "/workflows/workflow"])
+        payload = request.call_args_list[-2].args[3]
         self.assertEqual(payload["projectId"], "chosen")
         self.assertNotIn("active", payload)  # Public API creates inactive workflows.
         refs = {n["name"]: n["credentials"] for n in payload["nodes"] if "credentials" in n}
@@ -74,18 +75,138 @@ class IntegrationTests(unittest.TestCase):
             self.assertNotIn(self.options["key"], path.read_text())
 
     def test_empty_project_remains_selectable_without_borrowing_credentials(self):
-        responses = [dict(data=[dict(id="empty", name="Empty")]),
+        responses = [dict(data=[]), dict(data=[dict(id="empty", name="Empty")]),
                      dict(data=[dict(id="foreign", name="Foreign Telegram", type="telegramApi", shared=[dict(projectId="other")])])]
         with patch.object(integrate, "request_json", side_effect=responses) as request, patch("builtins.input") as prompt:
             self.assertFalse(integrate.connect_n8n(self.root, self.options, self.api, self.data))
         prompt.assert_not_called()
-        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_count, 3)
         self.assertIn("Telegram credential не найден", self.output.getvalue())
         self.assertNotIn("Foreign Telegram", self.output.getvalue())
         self.assertFalse((self.root / "n8n/install-state.json").exists())
         exported = json.loads((self.root / "n8n/local.json").read_text())
         self.assertFalse(exported["active"])
         self.assertFalse(any("credentials" in n for n in exported["nodes"]))
+
+    def test_community_personal_creation_readback_and_repeat(self):
+        saved = {}
+        calls = []
+        def request(base, path, key, body=None, n8n=False):
+            calls.append((path, copy.deepcopy(body)))
+            self.assertTrue(n8n)
+            if path == "/workflows?limit=1":
+                return {"data": []}
+            if path == "/projects?limit=100":
+                raise install.ServiceRequestError("HTTP 403: feat:projectRole:admin; project:list", status=403, license_required=True)
+            if path == "/credentials?limit=100":
+                return {"data": [{"id": "bot", "type": "telegramApi", "name": "Chosen bot"}]}
+            if path == "/credentials":
+                self.assertNotIn("projectId", body)
+                self.assertEqual(body["data"], {"name": "Authorization", "value": "Bearer " + self.api["STOLAS_API_TOKEN"]})
+                return {"id": "own-header"}
+            if path == "/workflows":
+                self.assertNotIn("projectId", body)
+                self.assertNotIn("active", body)
+                saved.update(copy.deepcopy(body), id="created", active=False)
+                return saved
+            if path == "/workflows/created":
+                return saved
+            self.fail("Unexpected Public API path")
+        with patch.object(integrate, "request_json", side_effect=request), patch("builtins.input", side_effect=["personal", "1", "create", "connect"]):
+            self.assertFalse(integrate.connect_n8n(self.root, self.options, self.api, self.data))
+        self.assertIn("feat:projectRole:admin", self.output.getvalue())
+        self.assertIn("Три назначения", self.output.getvalue())
+        self.assertIn("готовность не подтверждена", self.output.getvalue())
+        saved["name"] = "Operator's custom name"
+        with patch.object(integrate, "request_json", side_effect=request), patch("builtins.input") as prompt:
+            self.assertFalse(integrate.connect_n8n(self.root, self.options, self.api, self.data))
+            changed = copy.deepcopy(self.data)
+            changed["name"] = "New settings"
+            self.assertFalse(integrate.connect_n8n(self.root, self.options, self.api, changed))
+        prompt.assert_not_called()
+        self.assertEqual(sum(path == "/workflows" for path, body in calls), 1)
+        self.assertEqual(sum(path == "/credentials" for path, body in calls), 1)
+        self.assertEqual(saved["name"], "Operator's custom name")
+        state = json.loads((self.root / "n8n/install-state.json").read_text())
+        for name in ("Run Stolas", "Read summary", "Telegram alert"):
+            wrong = copy.deepcopy(saved)
+            next(n for n in wrong["nodes"] if n["name"] == name)["credentials"] = {}
+            with patch.object(integrate, "request_json", return_value=wrong):
+                self.assertFalse(integrate.check_assignments(self.options, state))
+        for path in (self.root / "n8n").iterdir():
+            self.assertNotIn(self.options["key"], path.read_text())
+            self.assertNotIn(self.api["STOLAS_API_TOKEN"], path.read_text())
+
+    def test_projects_capability_fallback_and_auth_denial(self):
+        for status in (401, 403):
+            with self.subTest(status=status), patch.object(integrate, "request_json", side_effect=install.ServiceRequestError("HTTP " + str(status), status=status)) as request, patch("builtins.input") as prompt:
+                self.assertIsNone(integrate.projects_or_import(self.options))
+            prompt.assert_not_called()
+            self.assertEqual(request.call_count, 1)
+        for result in ({"data": []}, install.ServiceRequestError("HTTP 403", status=403), install.ServiceRequestError("HTTP 404", status=404)):
+            with self.subTest(result=type(result).__name__), patch.object(integrate, "request_json", side_effect=[{"data": []}, result]), patch("builtins.input", return_value="personal"):
+                self.assertEqual(integrate.projects_or_import(self.options), [])
+        with patch.object(integrate, "request_json", side_effect=[{"data": []}, install.ServiceRequestError("HTTP 403", status=403)]), patch("builtins.input", return_value="export"):
+            self.assertIsNone(integrate.projects_or_import(self.options))
+
+    def test_missing_credentials_and_incomplete_posts_never_report_ready(self):
+        for listing in ({"data": []}, install.ServiceRequestError("HTTP 403", status=403)):
+            with patch.object(integrate, "request_json", side_effect=[listing]), patch("builtins.input") as prompt:
+                self.assertFalse(integrate.connect_n8n(self.root, self.options, self.api, self.data, projects=[]))
+            prompt.assert_not_called()
+        telegram = {"data": [{"id": "bot", "type": "telegramApi", "name": "Bot"}]}
+        for result in ({}, install.ServiceRequestError("timeout")):
+            with self.subTest(result=type(result).__name__), patch.object(integrate, "request_json", side_effect=[telegram, result]), patch("builtins.input", side_effect=["1", "create", "connect"]):
+                with self.assertRaises(RuntimeError):
+                    integrate.connect_n8n(self.root, self.options, self.api, self.data, projects=[])
+            path = self.root / "n8n/install-state.json"
+            self.assertEqual(json.loads(path.read_text())["pending"], "httpHeaderAuth")
+            with patch.object(integrate, "request_json") as request, self.assertRaisesRegex(ValueError, "мог создать"):
+                integrate.connect_n8n(self.root, self.options, self.api, self.data, projects=[])
+            request.assert_not_called()
+            path.unlink()
+        with patch.object(integrate, "request_json", side_effect=[telegram, {"id": "header"}, install.ServiceRequestError("timeout")]), patch("builtins.input", side_effect=["1", "create", "connect"]):
+            with self.assertRaises(RuntimeError):
+                integrate.connect_n8n(self.root, self.options, self.api, self.data, projects=[])
+        state = json.loads((self.root / "n8n/install-state.json").read_text())
+        self.assertEqual(state["pending"], "workflow")
+        self.assertEqual(state["credentials"][0]["id"], "header")
+
+    def test_credential_pagination_and_cycle_fail_closed(self):
+        pages = [{"data": [{"id": "bot", "name": "Bot", "type": "telegramApi", "data": {"secret": "do-not-retain"}}], "nextCursor": "next/page"}, {"data": [{"id": "header", "type": "httpHeaderAuth"}]}]
+        with patch.object(integrate, "request_json", side_effect=pages) as request:
+            items = integrate.list_credentials(self.options)
+        self.assertEqual({c["id"] for c in items}, {"bot", "header"})
+        self.assertNotIn("do-not-retain", json.dumps(items))
+        self.assertEqual(request.call_args.args[1], "/credentials?limit=100&cursor=next%2Fpage")
+        for method in (integrate.list_projects, integrate.list_credentials):
+            with patch.object(integrate, "request_json", return_value={"data": [], "nextCursor": "loop"}), self.assertRaises(ValueError):
+                method(self.options)
+
+    def test_named_secret_free_export_and_terminal_only_header(self):
+        self.installed_core()
+        (self.root / "config").mkdir()
+        (self.root / "config/local.json").write_text(json.dumps({"node": "Узел-52"}))
+        data = integrate.workflow(self.root, {**self.options, "hours": 6})
+        self.assertEqual(data["name"], "Stolas — Узел-52 — 6h monitoring")
+        data["active"] = True
+        data["nodes"][0]["credentials"] = {"httpHeaderAuth": {"id": "foreign"}}
+        self.assertTrue(integrate.connect_n8n(self.root, {**self.options, "mode": "export"}, self.api, data))
+        exported = json.loads((self.root / "n8n/local.json").read_text())
+        self.assertFalse(exported["active"])
+        self.assertFalse(any("credentials" in n for n in exported["nodes"]))
+        self.assertNotIn(self.api["STOLAS_API_TOKEN"], json.dumps(exported))
+        for name in ("Run Stolas", "Read summary", "Telegram alert"):
+            self.assertIn(name, self.output.getvalue())
+        with patch.object(integrate, "read_api") as read, patch.object(integrate.sys.stdout, "isatty", return_value=False):
+            self.assertEqual(integrate.show_credential(self.root), 2)
+        read.assert_not_called()
+        with patch.dict(os.environ, {"CI": "true"}), patch.object(integrate.sys.stdout, "isatty", return_value=True), patch.object(integrate.sys.stdin, "isatty", return_value=True):
+            self.assertEqual(integrate.show_credential(self.root, self.api), 2)
+        self.assertNotIn(self.api["STOLAS_API_TOKEN"], self.output.getvalue())
+        with patch.dict(os.environ, {"CI": ""}), patch.object(integrate.sys.stdout, "isatty", return_value=True), patch.object(integrate.sys.stdin, "isatty", return_value=True):
+            self.assertEqual(integrate.show_credential(self.root, self.api), 0)
+        self.assertIn("Type=Header Auth\nCredential=Stolas API — Узел-52\nName=Authorization\nValue=Bearer " + self.api["STOLAS_API_TOKEN"], self.output.getvalue())
 
     def test_binding_selects_endpoint_once_and_preserves_saved_proxy(self):
         facts = self.installed_core()
@@ -156,7 +277,7 @@ class IntegrationTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_TOOLS and os.getenv("STOLAS_N8N_INTEGRATION") == "1", "Opt-in isolated pinned n8n API integration")
 class RealN8nTests(unittest.TestCase):
-    def test_project_api_denial_and_manual_import_with_real_n8n(self):
+    def test_project_api_denial_and_personal_import_with_real_n8n(self):
         name = "stolas-n8n-test-" + uuid.uuid4().hex[:12]
         image = "docker.n8n.io/n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a"
         def docker(*args):
@@ -216,7 +337,7 @@ class RealN8nTests(unittest.TestCase):
             originals = {path: path.read_bytes() for path in (root / ".env", root / "n8n/settings.json")}
             facts = dict(docker={"available": True}, stolas=[], n8n=[], addresses=[], timezone="Europe/Moscow")
             # A changed bind must not be applied when the project preflight fails.
-            answers = ["remote", "1", "192.0.2.8:8080", "123", "", "", base, "trusted", "apply"]
+            answers = ["remote", "1", "192.0.2.8:8080", "123", "", "", base, "trusted", "apply", "export"]
             with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(integrate.environment, "discover", return_value=facts), patch.object(integrate.environment, "port_state", return_value="free"), patch.object(integrate, "run") as run, patch.object(integrate, "check_connection") as health, patch("builtins.input", side_effect=answers):
                 self.assertEqual(integrate.integrate(root, "api"), 2)
             run.assert_not_called(); health.assert_not_called()
@@ -229,16 +350,16 @@ class RealN8nTests(unittest.TestCase):
             exported = json.loads((root / "n8n/local.json").read_text())
             self.assertFalse(exported["active"])
             self.assertNotIn(key, json.dumps(exported))
-            # Model the explicit manual import: the operator supplies a known
-            # personal project and existing credentials. Stolas never derives a
-            # fallback project or switches to /rest when /projects is forbidden.
-            for name, kind in (("Telegram alert", "telegramApi"), ("Run Stolas", "httpHeaderAuth"), ("Read summary", "httpHeaderAuth")):
-                credential = next(c for c in before if c["type"] == kind)
-                next(n for n in exported["nodes"] if n["name"] == name)["credentials"] = {kind: {k: credential[k] for k in ("id", "name")}}
-            payload = {k: exported[k] for k in ("name", "nodes", "connections", "settings")}
-            payload["projectId"] = project_id
-            created = integrate.request_json(base + "/api/v1", "/workflows", key, payload, n8n=True)
-            workflow = integrate.request_json(base + "/api/v1", "/workflows/" + created["id"], key, n8n=True)
+            # Exercise the real wizard's Public API Personal path and readback.
+            with contextlib.redirect_stdout(io.StringIO()) as output, patch("builtins.input", side_effect=["personal", "1", "select", "1", "connect"]):
+                self.assertFalse(integrate.connect_n8n(root, options, {"STOLAS_API_TOKEN": "a" * 40}, exported))
+            self.assertIn("Три назначения", output.getvalue())
+            state = json.loads((root / "n8n/install-state.json").read_text())
+            workflow = integrate.request_json(base + "/api/v1", "/workflows/" + state["workflow_id"], key, n8n=True)
+            with contextlib.redirect_stdout(io.StringIO()), patch("builtins.input") as prompt:
+                self.assertFalse(integrate.connect_n8n(root, options, {"STOLAS_API_TOKEN": "a" * 40}, exported))
+            prompt.assert_not_called()
+            self.assertEqual(len(integrate.request_json(base + "/api/v1", "/workflows", key, n8n=True)["data"]), len(workflows_before) + 1)
         self.assertFalse(workflow["active"])
         self.assertEqual(workflow["settings"]["timezone"], "Europe/Moscow")
         self.assertTrue(any(r["projectId"] == project_id for r in workflow["shared"]))
