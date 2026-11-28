@@ -88,9 +88,9 @@
       },
       {
         "name": "libcrypto3",
-        "version": "3.5.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.9-r0.apk",
-        "sha256": "9c82c86f051f3372445ecdbae5068ccc39dbc423ba8f779eaa84549fef1cfc77"
+        "version": "3.5.9-r1",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.9-r1.apk",
+        "sha256": "d155b548ac35f48823acc704184baa463bd86c4f59ea93aca5e8120f98902c9f"
       },
       {
         "name": "libelf",
@@ -100,15 +100,15 @@
       },
       {
         "name": "libexpat",
-        "version": "2.10.0-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libexpat-2.10.0-r0.apk",
-        "sha256": "3a9ab8d1b66d1b76c6b41d24501ab61057efa3993f7b85cf3ff043b749e06e6e"
+        "version": "2.11.0-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libexpat-2.11.0-r0.apk",
+        "sha256": "53dd39ba2dff70c2252ea81ee727289341ea28735e8e2d4f3664f9e5e5c21763"
       },
       {
         "name": "libffi",
-        "version": "3.5.2-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libffi-3.5.2-r0.apk",
-        "sha256": "0b3473a1468bed5fbb913a1ffa121e253080b21b013fe47e0300bd7e85224e76"
+        "version": "3.8.2-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libffi-3.8.2-r0.apk",
+        "sha256": "8d470601a29ab4ed913f7c3e96e02f091f67fe1bb8808c19c13c5b6f4a165b13"
       },
       {
         "name": "libgcc",
@@ -136,9 +136,9 @@
       },
       {
         "name": "libssl3",
-        "version": "3.5.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.9-r0.apk",
-        "sha256": "b5ad11f5955b3b7ddfd8c32e8c1fdd79878d208bb4dfa9bbd8f35ddc59187242"
+        "version": "3.5.9-r1",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.9-r1.apk",
+        "sha256": "4048fc08e315f235f3c7cf8b89532cfcb167edbb343299b158761966ad101b17"
       },
       {
         "name": "libstdc++",
@@ -214,9 +214,9 @@
       },
       {
         "name": "zstd-libs",
-        "version": "1.5.7-r2",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zstd-libs-1.5.7-r2.apk",
-        "sha256": "d5fcc58f7f071a5658d97b09838668e4443203217631992915b8e60656904104"
+        "version": "1.6.0-r1",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zstd-libs-1.6.0-r1.apk",
+        "sha256": "6b4ba996d4d41a361bd7d1fd2cd0fedd2436d3cec5fc944d7b489ad7f5621960"
       }
     ],
     "aarch64": [
@@ -306,9 +306,9 @@
       },
       {
         "name": "libcrypto3",
-        "version": "3.5.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcrypto3-3.5.9-r0.apk",
-        "sha256": "3b0bd7aaac36d49216f47d025f303dafb6da8d05bd258f71900d3b6156d36012"
+        "version": "3.5.9-r1",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcrypto3-3.5.9-r1.apk",
+        "sha256": "719af95f8e01494aa8dd0e06e3af6d0eaf96cb816d13c52c81628e2780c1adae"
       },
       {
         "name": "libelf",
@@ -318,15 +318,15 @@
       },
       {
         "name": "libexpat",
-        "version": "2.10.0-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libexpat-2.10.0-r0.apk",
-        "sha256": "f6483389ab602a351891337be7e9975106d0749d57aa5339b0725bb4051e4bc3"
+        "version": "2.11.0-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libexpat-2.11.0-r0.apk",
+        "sha256": "9fedb90b0b9c206b0263fe3faa53860d02f2089d2edf5511406e281344d6780d"
       },
       {
         "name": "libffi",
-        "version": "3.5.2-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libffi-3.5.2-r0.apk",
-        "sha256": "ebf430b246a6b1167350431e2af59a09f4edbc42dc3e03f3b9d74800ba5f9e7f"
+        "version": "3.8.2-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libffi-3.8.2-r0.apk",
+        "sha256": "ce2e8dd29e1359747956434391dd7e6509cb733d1a83375f6a6ae0dd7edf707d"
       },
       {
         "name": "libgcc",
@@ -354,9 +354,9 @@
       },
       {
         "name": "libssl3",
-        "version": "3.5.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libssl3-3.5.9-r0.apk",
-        "sha256": "cdb3762116994f767cd1da423fa8004bd36b2e3802e3a1343786a40f00a5030e"
+        "version": "3.5.9-r1",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libssl3-3.5.9-r1.apk",
+        "sha256": "c6e06484ab80e8c575b4c3c0e0cea34b350d8cbd35406e59e186ee1a3e0ebedf"
       },
       {
         "name": "libstdc++",
@@ -432,9 +432,9 @@
       },
       {
         "name": "zstd-libs",
-        "version": "1.5.7-r2",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zstd-libs-1.5.7-r2.apk",
-        "sha256": "50a998e56e4bf31504996e49c1b4a23eed5e0cd4e24b8a1356a54daf1a6eabbe"
+        "version": "1.6.0-r1",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/zstd-libs-1.6.0-r1.apk",
+        "sha256": "621c9247644e398fd3d32bba10fbf68c18f05b7941f1d055c4d48311fbfa9673"
       }
     ]
   }

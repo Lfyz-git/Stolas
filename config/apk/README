@@ -1,0 +1,3 @@
+Release packaging adds BUNDLED and the SHA-256-locked APKs for x86_64 and
+aarch64 here. A checkout without BUNDLED downloads from the lock URLs.
+Never remove BUNDLED to work around an incomplete or corrupt release archive.

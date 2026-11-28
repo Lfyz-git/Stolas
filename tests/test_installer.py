@@ -73,6 +73,25 @@ class InstallerTests(unittest.TestCase):
             self.install(configure_only=True)
         self.assertEqual((self.root / "config/local.json").read_bytes(), before)
 
+    def test_build_failure_keeps_safe_reason_without_repeating_build(self):
+        error = ('#5 0.2 wget: server returned error: HTTP/1.1 404 Not Found\n'
+                 '#5 0.3 STOLAS_APK_ERROR download x86_64 libcrypto3-3.5.9-r0.apk\n'
+                 'Authorization: Bearer synthetic-private-value\nhttps://proxy.example.test/?token=synthetic-private-value\n')
+        import json
+        with patch("tools.progress.run", return_value=subprocess.CompletedProcess([], 1, "", error)) as run:
+            with self.assertRaises(RuntimeError) as result:
+                installer.run(["docker", "compose", "build", "stolas"], self.root, progress="Сборка")
+            run.assert_called_once()
+        path = self.root / ".stolas/state/build-error.json"
+        diagnostic = path.read_text()
+        for output in (str(result.exception), diagnostic):
+            self.assertIn("libcrypto3-3.5.9-r0.apk", output)
+            self.assertIn("HTTP 404", output)
+            self.assertNotIn("synthetic-private-value", output)
+            self.assertNotIn("proxy.example.test", output)
+        self.assertEqual(json.loads(diagnostic)["exit_code"], 1)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_failure_between_config_and_env_restores_both_originals(self):
         self.install(configure_only=True)
         before = {path: path.read_bytes() for path in (self.root / ".env", self.root / "config/local.json")}
