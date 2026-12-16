@@ -116,7 +116,7 @@ def evaluate_direction(samples, nominal, policy=None):
     evaluated = []
     healthy_capacity = False
     low_operators = set()
-    capable_low = False
+    low_samples = []
     valid = 0
     calibrated = 0
     for sample in samples:
@@ -138,13 +138,21 @@ def evaluate_direction(samples, nominal, policy=None):
             calibrated += 1
             if absolute["status"] != "normal" and historical["status"] != "normal":
                 low_operators.add(sample["operator"])
-                if historical["reference_mbps"] >= nominal * p.normal_ratio:
-                    capable_low = True
+                low_samples.append(item)
+    # An operator label is necessary but not sufficient if two configured
+    # endpoints actually connect to the same IP. Require disjoint observed IPs.
+    independent_degradation = any(
+        a["operator"] != b["operator"]
+        and not set(a.get("addresses", ())) & set(b.get("addresses", ()))
+        and max(a["historical"]["reference_mbps"], b["historical"]["reference_mbps"])
+            >= nominal * p.normal_ratio
+        for i, a in enumerate(low_samples) for b in low_samples[i + 1:]
+    )
     if healthy_capacity:
         channel = "normal"
     elif not valid:
         channel = "measurement_failed"
-    elif len(low_operators) >= 2 and capable_low:
+    elif independent_degradation:
         channel = "channel_degraded"
     elif not calibrated:
         channel = "calibrating"

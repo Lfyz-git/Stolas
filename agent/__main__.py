@@ -21,7 +21,7 @@ def stop(signum, frame):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Stolas iperf3 monitor")
+    parser = argparse.ArgumentParser(description="Stolas internet connection monitor")
     parser.add_argument("command", choices=["run", "serve", "schedule", "history", "validate"])
     parser.add_argument("--config", default=os.getenv("STOLAS_CONFIG"))
     parser.add_argument("--data", default=os.getenv("STOLAS_DATA_DIR", "data"))

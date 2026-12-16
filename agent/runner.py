@@ -116,6 +116,9 @@ class Runner:
             raise
 
     def _cycle(self, timings):
+        if self.cfg.get("measurement") is not None:
+            from .measurement import run_cycle
+            return run_cycle(self, timings)
         cfg = self.cfg
         start = time.monotonic()
         deadline = start + cfg["cycle_timeout"]

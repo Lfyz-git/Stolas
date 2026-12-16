@@ -135,7 +135,7 @@ def inspect(data, name, depth=0, total=None):
             if parsed.username is not None and EXEMPT_URLS.get(leaf) != value:
                 result.append((location, 'URL credentials'))
             public_negative = leaf == 'tests/test_audit.py' and host == str(ipaddress.IPv4Address(bytes((8, 8, 8, 8))))
-            fixture_cdn = leaf == 'probe/main_test.go' and host in ('a.cdn.yandex.net', 'b.cdn.yandex.net')
+            fixture_cdn = leaf in ('probe/main_test.go', 'probe/plan_test.go') and host in ('a.cdn.yandex.net', 'b.cdn.yandex.net')
             if host and not safe_host(host, test) and not public_negative and not fixture_cdn:
                 result.append((location, 'unreviewed URL host'))
     return result
