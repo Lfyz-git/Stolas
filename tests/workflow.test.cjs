@@ -90,4 +90,19 @@ assert.doesNotMatch(fail.text, /secret-token-could-leak/);
 assert.equal(workflow.nodes.find(n => n.name === 'Daily summary').disabled, true);
 assert.equal(workflow.nodes.find(n => n.name === 'Read summary').parameters.method, 'GET');
 assert.equal(workflow.nodes.find(n => n.name === 'Read summary').parameters.genericAuthType, 'httpHeaderAuth');
+const native = {...cycle, schema_version: 2, status: 'low_confirmed', wan_alert: true,
+  directions: {
+    download: {channel_status: 'channel_degraded', selected: {server: 'yandex', mbps: 100}, degraded_operators: ['yandex', 'selectel']},
+    upload: {channel_status: 'normal', selected: {server: 'iperf', mbps: 850}}
+  }};
+const nativeText = classify(native, settings('alerts_only'))[0].json.text;
+assert.match(nativeText, /DL: 100 Mbps \(yandex\)/);
+assert.match(nativeText, /Confirmed by: yandex, selectel/);
+assert.match(nativeText, /UL: 850 Mbps \(iperf\)/);
+assert.deepEqual(classify({...native, status: 'calibrating', wan_alert: false}, settings('alerts_only')), []);
+const partial = daily({...normal, measured_count: 0, download_measured_count: 6, upload_measured_count: 0,
+  upload_avg_mbps: null, statuses: {capacity_unverified: 6}});
+assert.match(partial.text, /750,1 Мбит\/с/);
+assert.match(partial.text, /Отдача: нет данных/);
+assert.match(partial.text, /Номинальная скорость не подтверждена: 6/);
 console.log('n8n notification and summary policies passed');

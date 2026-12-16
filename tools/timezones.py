@@ -62,8 +62,14 @@ def history(rows, name):
     lines = []
     for row in rows:
         lines.append(display(row["time"], name) + " | " + row.get("node", "?") + " | " + row["status"])
-        sample = row.get("primary")
-        if sample and sample.get("valid") and sample.get("download") and sample.get("upload"):
-            lines.append(f"  {sample['server']}: DL {sample['download']['mbps']} / UL {sample['upload']['mbps']} Mbps")
+        if row.get("schema_version") == 2:
+            for key, label in (("download", "DL"), ("upload", "UL")):
+                d = row["directions"][key]
+                selected = d["selected"]
+                lines.append(f"  {label}: " + (f"{selected['mbps']} Mbps ({selected['server']})" if selected else "—") + f" | {d['channel_status']}")
+        else:
+            sample = row.get("primary")
+            if sample and sample.get("valid") and sample.get("download") and sample.get("upload"):
+                lines.append(f"  {sample['server']}: DL {sample['download']['mbps']} / UL {sample['upload']['mbps']} Mbps")
         lines.append("  ID: " + row["id"])
     return "\n".join(lines) if lines else "История измерений пуста."

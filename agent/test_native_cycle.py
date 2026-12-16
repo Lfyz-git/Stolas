@@ -106,13 +106,29 @@ class NativeCycleTests(unittest.TestCase):
         self.assertIsNone(r["directions"]["download"]["selected"])
         self.assertFalse(r["attempts"][0]["baseline_eligible"])
 
-    def test_fallback_when_primary_fails_and_partial_direction_retained(self):
+    def test_fallback_when_primary_fails(self):
         self.speeds["yandex"] = ProbeError("measurement_failed")
         self.speeds["selectel"] = 300
         r = self.cycle()
         self.assertEqual(r["status"], "ok")
         self.assertEqual(r["primary"]["upload"]["provider"], "iperf3")
         self.assertEqual(r["primary"]["download"]["mbps"], 850)
+
+    def test_partial_cycle_keeps_independent_daily_count(self):
+        original = self.measure
+        def partial(cfg, provider, direction, plan, timeout, server, port):
+            if direction == "upload":
+                raise ProbeError("measurement_failed")
+            return original(cfg, provider, direction, plan, timeout, server, port)
+        self.measure = partial
+        r = self.cycle()
+        self.assertEqual(r["status"], "unavailable")
+        self.assertIsNone(r["primary"])
+        self.assertEqual(r["directions"]["download"]["selected"]["mbps"], 900)
+        daily = self.store.daily_summary()
+        self.assertEqual(daily["download_measured_count"], 1)
+        self.assertEqual(daily["upload_measured_count"], 0)
+        self.assertEqual(daily["measured_count"], 0)
 
     def test_same_address_does_not_confirm_independent_network(self):
         rows = [{"operator": x, "eligible": True, "historical_mbps": 900,
