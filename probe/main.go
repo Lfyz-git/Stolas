@@ -73,11 +73,10 @@ func (b *uploadBody) Read(p []byte) (int,error) {
  return len(p),nil
 }
 
-func request(ctx context.Context, client *http.Client, target, direction string, size int64, s *stream, ips map[string]bool) error {
- var mu sync.Mutex
+func request(ctx context.Context, client *http.Client, target, direction string, size int64, s *stream, ips *sync.Map) error {
  trace:= &httptrace.ClientTrace{GotConn:func(info httptrace.GotConnInfo){
   host,_,err:=net.SplitHostPort(info.Conn.RemoteAddr().String())
-  if err==nil {mu.Lock();ips[host]=true;mu.Unlock()}
+  if err==nil {ips.Store(host,true)}
  }}
  ctx=httptrace.WithClientTrace(ctx,trace)
  method:=http.MethodGet
@@ -130,9 +129,9 @@ func measureHTTP(parent context.Context, client *http.Client, provider, target, 
   go func(i int){
    defer wg.Done()
    s:=&out.Streams[i]
-   ips:=map[string]bool{}
+   var ips sync.Map
    for ctx.Err()==nil {
-    err:=request(ctx,client,target,direction,size,s,ips)
+    err:=request(ctx,client,target,direction,size,s,&ips)
     if err!=nil {
      // A partial download at the planned cutoff is valid.
      // A partial upload is never credited.
@@ -142,7 +141,7 @@ func measureHTTP(parent context.Context, client *http.Client, provider, target, 
      break
     }
    }
-   for ip:=range ips {s.RemoteIPs=append(s.RemoteIPs,ip)}
+   ips.Range(func(ip,_ any) bool {s.RemoteIPs=append(s.RemoteIPs,ip.(string));return true})
    sort.Strings(s.RemoteIPs)
    if s.Bytes==0 && s.Error=="" {s.Error="no measured bytes"}
   }(i)
