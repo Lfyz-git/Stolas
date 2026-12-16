@@ -14,7 +14,7 @@ import (
 
 func TestDiscoverySelection(t *testing.T) {
  var d discoveryResponse
- raw:=`{"download":{"probes":[{"url":"http://bad/100gb"},{"url":"https://a.cdn.yandex.net/100kb"},{"url":"https://a.cdn.yandex.net/50mb"}]},"upload":{"probes":[{"size":30720,"postUrl":"https://a.cdn.yandex.net/x/upload-http?type=upload&sid=a&mid=m","statsUrl":"https://a.cdn.yandex.net/x/upload-http?type=stats&sid=a&mid=m"},{"size":10240,"postUrl":"https://b.cdn.yandex.net/x/upload-http?type=upload&sid=b&mid=m","statsUrl":"https://b.cdn.yandex.net/x/upload-http?type=stats&sid=b&mid=m"},{"postUrl":"https://b.cdn.yandex.net/x/upload-http?type=upload&sid=c&mid=m","statsUrl":"https://b.cdn.yandex.net/x/upload-http?type=stats&sid=d&mid=m"}]}}`
+ raw:=`{"download":{"probes":[{"url":"http://a.cdn.yandex.net/100gb"},{"url":"https://example.invalid/200gb"},{"url":"https://a.cdn.yandex.net/100kb"},{"url":"https://a.cdn.yandex.net/50mb"}]},"upload":{"probes":[{"size":30720,"postUrl":"https://a.cdn.yandex.net/x/upload-http?type=upload&sid=a&mid=m","statsUrl":"https://a.cdn.yandex.net/x/upload-http?type=stats&sid=a&mid=m"},{"size":10240,"postUrl":"https://b.cdn.yandex.net/x/upload-http?type=upload&sid=b&mid=m","statsUrl":"https://b.cdn.yandex.net/x/upload-http?type=stats&sid=b&mid=m"},{"postUrl":"https://b.cdn.yandex.net/x/upload-http?type=upload&sid=c&mid=m","statsUrl":"https://b.cdn.yandex.net/x/upload-http?type=stats&sid=d&mid=m"}]}}`
  if err:=json.Unmarshal([]byte(raw),&d);err!=nil {t.Fatal(err)}
  target,err:=selectYandexDownload(d)
  if err!=nil || target!="https://a.cdn.yandex.net/50mb" {t.Fatalf("download: %s %v",target,err)}
