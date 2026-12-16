@@ -8,8 +8,6 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      DOCKER_CONFIG: ${{ runner.temp }}/stolas-public-docker
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -34,7 +32,9 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_permissions.py -v
       - run: node tests/workflow.test.cjs
       - name: Use isolated Docker configuration for public images
-        run: mkdir -p "$DOCKER_CONFIG"
+        run: |
+          mkdir -p "$RUNNER_TEMP/stolas-public-docker"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/stolas-public-docker" >> "$GITHUB_ENV"
       - name: Import workflows in pinned n8n 2.x
         run: |
           mkdir -p /tmp/stolas-workflows

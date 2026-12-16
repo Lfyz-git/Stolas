@@ -11,8 +11,6 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      DOCKER_CONFIG: ${{ runner.temp }}/stolas-public-docker
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +29,9 @@ jobs:
       - run: python3 -m unittest agent.test_baseline agent.test_native_cycle -v
       - run: python3 -m agent validate --config config/example.json
       - name: Use isolated Docker configuration for public images
-        run: mkdir -p "$DOCKER_CONFIG"
+        run: |
+          mkdir -p "$RUNNER_TEMP/stolas-public-docker"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/stolas-public-docker" >> "$GITHUB_ENV"
       - run: docker build --tag stolas:native-ci .
       - name: Native Core and probe in production image (loopback only)
         run: docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -e STOLAS_NATIVE_REAL=1 --entrypoint python3 stolas:native-ci -m unittest agent.test_baseline agent.test_native_cycle -v
