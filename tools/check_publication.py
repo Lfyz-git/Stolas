@@ -23,7 +23,8 @@ PUBLIC_HOSTS = frozenset((
     'yandex.ru', 'api.ipify.org', 'ipv4.icanhazip.com', 'checkip.amazonaws.com',
     'docker.n8n.io', 'docs.n8n.io', 'dl-cdn.alpinelinux.org', 'grafana.com',
     'www.w3.org', 'download.docker.com', 'docker.io', 'api.telegram.org',
-    'spd-rudp.hostkey.ru', 'mskst.st.mtsws.net', 'msk.speed.ruweb.net'))
+    'spd-rudp.hostkey.ru', 'mskst.st.mtsws.net', 'msk.speed.ruweb.net',
+    'speedtest.selectel.ru'))
 TOKEN_PATTERNS = tuple(re.compile(pattern) for pattern in (
     r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,})\b',
     r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b', r'\b\d{7,12}:[A-Za-z0-9_-]{30,}\b',
@@ -134,7 +135,8 @@ def inspect(data, name, depth=0, total=None):
             if parsed.username is not None and EXEMPT_URLS.get(leaf) != value:
                 result.append((location, 'URL credentials'))
             public_negative = leaf == 'tests/test_audit.py' and host == str(ipaddress.IPv4Address(bytes((8, 8, 8, 8))))
-            if host and not safe_host(host, test) and not public_negative:
+            fixture_cdn = leaf == 'probe/main_test.go' and host in ('a.cdn.yandex.net', 'b.cdn.yandex.net')
+            if host and not safe_host(host, test) and not public_negative and not fixture_cdn:
                 result.append((location, 'unreviewed URL host'))
     return result
 
