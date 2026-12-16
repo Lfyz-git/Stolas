@@ -66,6 +66,9 @@ func TestServerConfirmedUpload(t *testing.T) {
    return
   }
   w.Header().Set("Content-Type","text/event-stream")
+  // Real CDN sessions start with a zero-byte frame and i=0.
+  _,_=fmt.Fprintf(w,"data: {\"k\":\"u\",\"b\":0,\"i\":0,\"t\":%d}\n\n",time.Now().UnixMilli())
+  w.(http.Flusher).Flush()
   ticker:=time.NewTicker(50*time.Millisecond)
   defer ticker.Stop()
   for {
