@@ -2,9 +2,9 @@ name: Probe CI
 on:
   push:
     branches: ['develop/probe-v2']
-    paths: ['probe/**', '.github/workflows/probe-ci.yml']
+    paths: ['probe/**', 'agent/baseline.py', 'agent/test_baseline.py', '.github/workflows/probe-ci.yml']
   pull_request:
-    paths: ['probe/**', '.github/workflows/probe-ci.yml']
+    paths: ['probe/**', 'agent/baseline.py', 'agent/test_baseline.py', '.github/workflows/probe-ci.yml']
 permissions:
   contents: read
 jobs:
@@ -22,3 +22,5 @@ jobs:
       - run: go test -race ./...
       - run: go vet ./...
       - run: go build -trimpath -o stolas-probe .
+      - run: python3 -m unittest agent.test_baseline
+        working-directory: .
