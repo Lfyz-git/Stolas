@@ -21,6 +21,8 @@ import (
 )
 
 type stream struct {
+ Endpoint string `json:"endpoint,omitempty"`
+ StatsEvents int `json:"stats_events,omitempty"`
  Bytes int64 `json:"bytes"`
  HTTP int `json:"http_status"`
  Requests int `json:"completed_requests"`
@@ -28,6 +30,7 @@ type stream struct {
  Error string `json:"error,omitempty"`
 }
 type result struct {
+ Accounting string `json:"accounting,omitempty"`
  Provider string `json:"provider"`
  Direction string `json:"direction"`
  Endpoint string `json:"endpoint"`
@@ -176,23 +179,26 @@ func run(ctx context.Context, args []string) int {
  case "selectel","yandex":
   client:=newHTTPClient(*n)
   defer client.CloseIdleConnections()
-  var size int64
   if *provider=="selectel" {
    if *direction!="download" {fmt.Fprintln(os.Stderr,"Selectel upload is not supported");return 2}
    if *target=="" {*target="https://speedtest.selectel.ru/1GB"}
   } else {
    if *target!="" {fmt.Fprintln(os.Stderr,"Yandex endpoint must be discovered");return 2}
    discovery,cancel:=context.WithTimeout(ctx,10*time.Second)
-   var err error
-   *target,size,err=discoverYandex(discovery,client,*direction)
+   d,err:=discoverYandex(discovery,client)
    cancel()
+   if err==nil && *direction=="upload" {
+    out=measureYandexUpload(ctx,selectYandexUploads(d,*n),*duration)
+    break
+   }
+   if err==nil {*target,err=selectYandexDownload(d)}
    if err!=nil {
     out=result{Provider:*provider,Direction:*direction,Status:"measurement_failed",StartedAt:time.Now().UTC(),Error:err.Error()}
     break
    }
   }
   if !validHTTPS(*target) {fmt.Fprintln(os.Stderr,"invalid HTTPS endpoint");return 2}
-  out=measureHTTP(ctx,client,*provider,*target,*direction,size,*n,*duration)
+  out=measureHTTP(ctx,client,*provider,*target,*direction,0,*n,*duration)
  case "iperf3":
   if *host=="" || *port<1 || *port>65535 || *duration%time.Second!=0 {fmt.Fprintln(os.Stderr,"invalid iperf3 host, port or duration");return 2}
   out=measureIperf(ctx,*host,*port,*direction,*n,*duration)
