@@ -1,0 +1,24 @@
+name: Probe CI
+on:
+  push:
+    branches: ['develop/probe-v2']
+    paths: ['probe/**', '.github/workflows/probe-ci.yml']
+  pull_request:
+    paths: ['probe/**', '.github/workflows/probe-ci.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: go test -race ./...
+      - run: go vet ./...
+      - run: go build -trimpath -o stolas-probe .
