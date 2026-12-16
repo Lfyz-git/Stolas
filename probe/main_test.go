@@ -4,6 +4,8 @@ import (
  "context"
  "encoding/json"
  "io"
+ "fmt"
+ "sync/atomic"
  "net/http"
  "net/http/httptest"
  "testing"
@@ -12,13 +14,13 @@ import (
 
 func TestDiscoverySelection(t *testing.T) {
  var d discoveryResponse
- err:=json.Unmarshal([]byte(`{"download":{"probes":[{"url":"http://bad/100gb"},{"url":"https://example.test/100kb"},{"url":"https://example.test/50mb"}]},"upload":{"probes":[{"url":"https://example.test/upload","size":1048576}]}}`),&d)
- if err!=nil {t.Fatal(err)}
- target,_,err:=selectYandex(d,"download")
- if err!=nil || target!="https://example.test/50mb" {t.Fatalf("download: %s %v",target,err)}
- target,size,err:=selectYandex(d,"upload")
- if err!=nil || target!="https://example.test/upload" || size!=1048576 {t.Fatalf("upload: %s %d %v",target,size,err)}
- if _,_,err:=selectYandex(discoveryResponse{},"download");err==nil {t.Fatal("empty discovery accepted")}
+ raw:=`{"download":{"probes":[{"url":"http://bad/100gb"},{"url":"https://a.cdn.yandex.net/100kb"},{"url":"https://a.cdn.yandex.net/50mb"}]},"upload":{"probes":[{"size":30720,"postUrl":"https://a.cdn.yandex.net/x/upload-http?type=upload&sid=a&mid=m","statsUrl":"https://a.cdn.yandex.net/x/upload-http?type=stats&sid=a&mid=m"},{"size":10240,"postUrl":"https://b.cdn.yandex.net/x/upload-http?type=upload&sid=b&mid=m","statsUrl":"https://b.cdn.yandex.net/x/upload-http?type=stats&sid=b&mid=m"},{"postUrl":"https://b.cdn.yandex.net/x/upload-http?type=upload&sid=c&mid=m","statsUrl":"https://b.cdn.yandex.net/x/upload-http?type=stats&sid=d&mid=m"}]}}`
+ if err:=json.Unmarshal([]byte(raw),&d);err!=nil {t.Fatal(err)}
+ target,err:=selectYandexDownload(d)
+ if err!=nil || target!="https://a.cdn.yandex.net/50mb" {t.Fatalf("download: %s %v",target,err)}
+ pairs:=selectYandexUploads(d,4)
+ if len(pairs)!=2 || pairs[0].host!="a.cdn.yandex.net" || pairs[1].host!="b.cdn.yandex.net" {t.Fatalf("upload: %+v",pairs)}
+ if _,err:=selectYandexDownload(discoveryResponse{});err==nil {t.Fatal("empty discovery accepted")}
 }
 
 func TestHTTPMeasurement(t *testing.T) {
@@ -50,4 +52,43 @@ func TestHTTPFailure(t *testing.T) {
  defer c.CloseIdleConnections()
  r:=measureHTTP(context.Background(),c,"test",s.URL,"download",0,1,time.Second)
  if r.Status!="measurement_failed" || r.Bytes!=0 {t.Fatalf("%+v",r)}
+}
+
+func TestServerConfirmedUpload(t *testing.T) {
+ var bytes atomic.Int64
+ s:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Method==http.MethodPost {
+   n,err:=io.Copy(io.Discard,r.Body)
+   bytes.Add(n)
+   if err!=nil {return}
+   w.WriteHeader(200)
+   _,_=w.Write([]byte("OK"))
+   return
+  }
+  w.Header().Set("Content-Type","text/event-stream")
+  ticker:=time.NewTicker(50*time.Millisecond)
+  defer ticker.Stop()
+  for {
+   select {
+   case now:=<-ticker.C:
+    _,_=fmt.Fprintf(w,"data: {\"k\":\"u\",\"b\":%d,\"i\":50,\"t\":%d}\n\n",bytes.Swap(0),now.UnixMilli())
+    w.(http.Flusher).Flush()
+   case <-r.Context().Done():return
+   }
+  }
+ }))
+ defer s.Close()
+ r:=measureYandexUpload(context.Background(),[]uploadPair{{post:s.URL+"/post",stats:s.URL+"/stats",host:"local"}},2*time.Second)
+ if r.Status!="ok" || r.Bytes<=0 || r.Streams[0].StatsEvents<10 || r.Accounting!="server_received_bytes" {t.Fatalf("%+v streams=%+v",r,r.Streams)}
+}
+
+func TestCounterCoverage(t *testing.T) {
+ start:=time.Now()
+ w:=uploadWindow{start:start,end:start.Add(15*time.Second)}
+ c:=uploadCounter{bytes:1000,ticks:100,first:start,last:w.end.Add(-50*time.Millisecond),firstServer:1000,lastServer:2000}
+ if checkUploadCounter(c,&w)==nil {t.Fatal("frozen server clock accepted")}
+ c.lastServer=15900
+ if err:=checkUploadCounter(c,&w);err!=nil {t.Fatal(err)}
+ c.bytes=0
+ if checkUploadCounter(c,&w)==nil {t.Fatal("no server bytes accepted")}
 }
