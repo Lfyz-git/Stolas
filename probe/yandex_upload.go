@@ -60,10 +60,12 @@ func collectUploadStats(ctx context.Context,c *http.Client,target string,w *uplo
   var tick uploadTick
   if err:=json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line,"data:"))),&tick);err!=nil {out.err=errors.New("invalid upload stats JSON");return}
   if tick.Kind!="u" {continue}
-  if tick.Bytes<0 || tick.Interval<=0 || tick.Timestamp<=0 {out.err=errors.New("invalid upload stats values");return}
+  // The first SSE frame is a zero-byte, zero-interval initialization marker.
+  if tick.Bytes<0 || tick.Interval<0 || tick.Timestamp<=0 || (tick.Interval==0 && (previous!=0 || tick.Bytes!=0)) {out.err=errors.New("invalid upload stats values");return}
   if previous!=0 && tick.Timestamp<=previous {out.err=errors.New("non-increasing upload stats timestamp");return}
   previous=tick.Timestamp
   if !announced {announced=true;ready<-nil}
+  if tick.Interval==0 {continue}
   select {
   case <-w.begin:
    now:=time.Now()
