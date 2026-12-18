@@ -97,20 +97,20 @@ os.execv({docker!r}, [{docker!r}] + args)
                 # First container installation and subsequent update both use
                 # stolas update -> versioned bootstrap -> published asset.
                 update = ["sh", str(target / "stolas"), "update", "--version", VERSION]
-                terminal(update, "later\n")
+                terminal(update, "apply\nlater\n")
                 sample = {"id": "published-release-retained", "started_epoch": 1, "status": "ok"}
                 command([docker, "exec", "stolas", "python3", "-c",
                          "from agent.storage import Store; Store('/data').save(" + repr(sample) + ",100)"])
                 before = {name: (target / name).read_bytes() for name in (".env", "config/local.json", "compose.yaml")}
                 volume = resources.read_env(target)["STOLAS_DATA_VOLUME"]
                 volume_before = command([docker, "volume", "inspect", volume]).stdout
-                terminal(update, "later\n")
+                terminal(update, "apply\nlater\n")
                 self.assertEqual(latest(), sample)
                 journal = json.loads((target / ".stolas/state/transaction.json").read_text())
                 restore_point = target / journal["backup"]
                 self.assertTrue((restore_point / "state.json").is_file())
                 damage.touch()
-                failed = terminal(update, "", expected=1)
+                failed = terminal(update, "apply\n", expected=1)
                 self.assertIn("SHA-256", failed)
                 self.assertEqual(latest(), sample)
                 self.assertTrue((restore_point / "state.json").is_file())
