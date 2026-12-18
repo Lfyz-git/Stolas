@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-VERSION = "0.6.7"
+VERSION = "0.7.0"
 
 
 def installed_version(root):
