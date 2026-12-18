@@ -45,10 +45,22 @@ type result struct {
 }
 
 func newHTTPClient(n int) *http.Client {
+ return pinnedHTTPClient(n, nil, "", 5*time.Second)
+}
+
+func pinnedHTTPClient(n int, pins map[string]string, bind string, timeout time.Duration) *http.Client {
  return &http.Client{
   Transport: &http.Transport{
    DialContext: func(ctx context.Context, _, addr string) (net.Conn,error) {
-    d := net.Dialer{Timeout: 5*time.Second}
+    d := net.Dialer{Timeout: timeout}
+    if bind!="" {d.LocalAddr=&net.TCPAddr{IP:net.ParseIP(bind)}}
+    if pins!=nil {
+     host,port,err:=net.SplitHostPort(addr)
+     if err!=nil {return nil,err}
+     ip,ok:=pins[host]
+     if !ok {return nil,errors.New("destination not in approved measurement plan")}
+     addr=net.JoinHostPort(ip,port)
+    }
     return d.DialContext(ctx,"tcp4",addr)
    },
    TLSHandshakeTimeout: 5*time.Second,
@@ -169,15 +181,27 @@ func run(ctx context.Context, args []string) int {
  port:=fs.Int("port",5201,"iperf3 server port")
  n:=fs.Int("streams",4,"parallel connections")
  duration:=fs.Duration("duration",15*time.Second,"measurement duration")
+ prepare:=fs.Bool("prepare",false,"resolve/discover without transferring measurement data")
+ execute:=fs.Bool("execute-plan",false,"execute the approved JSON plan on stdin")
+ bind:=fs.String("bind","","local IPv4 address")
+ connectTimeout:=fs.Duration("connect-timeout",5*time.Second,"connection timeout")
  if fs.Parse(args)!=nil || fs.NArg()!=0 {return 2}
  if *n<1 || *n>16 || *duration<time.Second || *duration>2*time.Minute || (*direction!="download" && *direction!="upload") {
   fmt.Fprintln(os.Stderr,"invalid streams, duration or direction")
   return 2
  }
+ if (*prepare && *execute) || (*bind!="" && (net.ParseIP(*bind)==nil || net.ParseIP(*bind).To4()==nil)) ||
+  *connectTimeout<time.Second || *connectTimeout>30*time.Second {
+  fmt.Fprintln(os.Stderr,"invalid plan or network options")
+  return 2
+ }
+ if *prepare || *execute {
+  return runPlan(ctx,*prepare,*provider,*direction,*target,*host,*port,*n,*duration,*bind,*connectTimeout)
+ }
  var out result
  switch *provider {
  case "selectel","yandex":
-  client:=newHTTPClient(*n)
+  client:=pinnedHTTPClient(*n,nil,*bind,*connectTimeout)
   defer client.CloseIdleConnections()
   if *provider=="selectel" {
    if *direction!="download" {fmt.Fprintln(os.Stderr,"Selectel upload is not supported");return 2}
@@ -188,7 +212,7 @@ func run(ctx context.Context, args []string) int {
    d,err:=discoverYandex(discovery,client)
    cancel()
    if err==nil && *direction=="upload" {
-    out=measureYandexUpload(ctx,selectYandexUploads(d,*n),*duration)
+    out=measureYandexUploadWithClients(ctx,selectYandexUploads(d,*n),*duration,nil,*bind,*connectTimeout)
     break
    }
    if err==nil {*target,err=selectYandexDownload(d)}
@@ -201,7 +225,7 @@ func run(ctx context.Context, args []string) int {
   out=measureHTTP(ctx,client,*provider,*target,*direction,0,*n,*duration)
  case "iperf3":
   if *host=="" || *port<1 || *port>65535 || *duration%time.Second!=0 {fmt.Fprintln(os.Stderr,"invalid iperf3 host, port or duration");return 2}
-  out=measureIperf(ctx,*host,*port,*direction,*n,*duration)
+  out=measureIperfBound(ctx,*host,*port,*direction,*n,*duration,*bind,*connectTimeout)
  default:
   fmt.Fprintln(os.Stderr,"unknown provider")
   return 2

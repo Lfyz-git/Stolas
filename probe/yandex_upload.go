@@ -99,6 +99,10 @@ func checkUploadCounter(c uploadCounter,w *uploadWindow) error {
 }
 
 func measureYandexUpload(parent context.Context,pairs []uploadPair,duration time.Duration) result {
+ return measureYandexUploadWithClients(parent,pairs,duration,nil,"",5*time.Second)
+}
+
+func measureYandexUploadWithClients(parent context.Context,pairs []uploadPair,duration time.Duration,pins map[string]string,bind string,timeout time.Duration) result {
  out:=result{Provider:"yandex",Direction:"upload",Status:"measurement_failed",StartedAt:time.Now().UTC()}
  if len(pairs)==0 {out.Error="Yandex discovery returned no paired upload endpoints";return out}
  out.Streams=make([]stream,len(pairs))
@@ -111,8 +115,8 @@ func measureYandexUpload(parent context.Context,pairs []uploadPair,duration time
  out.Endpoint=strings.Join(names,",")
  // Separate transports prevent the persistent statistics requests from
  // exhausting the pool used by data transfers.
- statsClient:=newHTTPClient(len(pairs))
- postClient:=newHTTPClient(len(pairs))
+ statsClient:=pinnedHTTPClient(len(pairs),pins,bind,timeout)
+ postClient:=pinnedHTTPClient(len(pairs),pins,bind,timeout)
  defer statsClient.CloseIdleConnections()
  defer postClient.CloseIdleConnections()
  statsCtx,cancelStats:=context.WithCancel(parent)

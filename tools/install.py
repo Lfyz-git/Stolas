@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from agent.config import DEFAULT, GROUPS, load  # noqa: E402
+from agent.config import DEFAULT, GROUPS, fresh_config, load  # noqa: E402
 from tools import environment, layout  # noqa: E402
 from tools.terminal import ui  # noqa: E402
 
@@ -222,7 +222,7 @@ def collect_config(existing):
         ("seconds", "Секунд на каждое направление", 1, 60),
         ("parallel", "Параллельных потоков", 1, 16),
         ("connect_timeout", "Таймаут подключения, секунд", 1, 30),
-        ("process_timeout", "Таймаут одного iperf3, секунд", 5, 120),
+        ("process_timeout", "Таймаут одного измерения, секунд", 5, 120),
         ("cycle_timeout", "Общий таймаут цикла, секунд", 10, 600),
         ("attempts_per_server", "Попыток при ошибках измерения на сервер", 1, 9),
         ("busy_attempts_per_server", "Максимум попыток занятых портов на сервер", 1, 9),
@@ -233,11 +233,11 @@ def collect_config(existing):
     ]
     for key, label, low, high in fields:
         cfg[key] = ask(label, cfg[key], integer(low, high))
-    minimum = cfg["seconds"] + cfg["connect_timeout"] + 2
+    minimum = cfg["seconds"] + max(cfg["connect_timeout"] + 2, 10 if cfg.get("measurement") and cfg["measurement"]["yandex"] else 0)
     while cfg["process_timeout"] < minimum:
-        ui().result(f"Таймаут одного iperf3 должен быть не меньше {minimum} секунд.", "error")
-        cfg["process_timeout"] = ask("Таймаут одного iperf3", minimum, integer(minimum, 120))
-    cfg["bind_address"] = ask("Локальный IPv4 для iperf3 (-: автоматически)", cfg["bind_address"] or "", lambda v: optional(v, lambda ip: str(ipaddress.IPv4Address(ip))))
+        ui().result(f"Таймаут одного измерения должен быть не меньше {minimum} секунд.", "error")
+        cfg["process_timeout"] = ask("Таймаут одного измерения", minimum, integer(minimum, 120))
+    cfg["bind_address"] = ask("Локальный IPv4 для измерений (-: автоматически)", cfg["bind_address"] or "", lambda v: optional(v, lambda ip: str(ipaddress.IPv4Address(ip))))
     ui().stage("Проверка интернет-канала")
     route = cfg["route"]
     route["mode"] = choice("Проверять основной канал перед тестами?", ("required", "off"), route["mode"])
@@ -248,7 +248,19 @@ def collect_config(existing):
     route["expected_public_cidrs"] = ask("Внешний IPv4 основного канала /32 или CIDR через запятую" + (" (-: очистить)" if route["mode"] == "off" else ""), ",".join(route["expected_public_cidrs"]), lambda v: [] if route["mode"] == "off" and v in ("", "-") else cidrs(v))
     for key, label in (("interface", "Интерфейс Linux"), ("gateway", "Шлюз Linux")):
         route[key] = ask(label + " (-: не проверять)", route[key] or "", lambda v: optional(v, matching(r"[\w.:-]{1,64}")))
-    ui().stage("Серверы измерений")
+    measurement = cfg.get("measurement")
+    if measurement is not None:
+        ui().stage("Номинал интернет-канала")
+        for direction, label in (("download", "Загрузка"), ("upload", "Отдача")):
+            measurement["nominal_mbps"][direction] = ask(label + ", Мбит/с",
+                measurement["nominal_mbps"][direction], integer(1, 1000000))
+        for provider, label in (("yandex", "Яндекс (загрузка и отдача)"), ("selectel", "Selectel (загрузка)")):
+            measurement[provider] = choice(label, ("required", "off"),
+                                           "required" if measurement[provider] else "off") == "required"
+        operators = {}
+        ui().stage("Резервные серверы iperf3")
+    else:
+        ui().stage("Серверы измерений")
     ui().line("По очереди — с сохранением позиции; случайно — без повторов внутри цикла.")
     descriptions = {
         "primary": "Основные: обычный замер; сначала перебираются серверы этой группы",
@@ -271,11 +283,19 @@ def collect_config(existing):
                         break
                     ui().result("Серверы во всех группах должны иметь разные имена и адреса.", "error")
             server["ports"] = ask("Порты через запятую (максимум 9)", ",".join(map(str, server["ports"])), ports)
-            for key, label in (("min_download_mbps", "Минимальный download, Mbps"), ("min_upload_mbps", "Минимальный upload, Mbps")):
-                server[key] = ask(label, server[key], number)
+            if measurement is not None:
+                operators[server["id"]] = ask(
+                    "Независимый оператор сети (одинаковый для серверов одной сети)",
+                    measurement["reserve_operators"].get(server["id"], ""),
+                    matching(r"[a-z0-9_-]{1,64}"))
+            else:
+                for key, label in (("min_download_mbps", "Минимальный download, Mbps"), ("min_upload_mbps", "Минимальный upload, Mbps")):
+                    server[key] = ask(label, server[key], number)
             result.append(server)
             all_servers.append(server)
         group["servers"] = result
+    if measurement is not None:
+        measurement["reserve_operators"] = operators
     return cfg
 
 
@@ -404,6 +424,10 @@ def print_plan(plan, facts, reuse=False):
     terminal.stage("Проверьте настройки", 3)
     terminal.line("Узел: " + cfg["node"])
     terminal.line(f"Измерение: {cfg['parallel']} потока, {cfg['seconds']} секунд на направление")
+    if cfg.get("measurement") is not None:
+        m = cfg["measurement"]
+        terminal.line(f"Номинал: DL {m['nominal_mbps']['download']} / UL {m['nominal_mbps']['upload']} Мбит/с")
+        terminal.line("Провайдеры: " + ", ".join(p for p, title in (("Яндекс", "yandex"), ("Selectel", "selectel")) if m[title]) + "; резерв iperf3")
     names = dict(primary="Основные", additional="Дополнительные", emergency="Аварийные")
     for name in GROUPS:
         group = cfg["server_groups"][name]
@@ -592,7 +616,7 @@ def first_test(compose, root):
         else:
             ui().result(zone["error"], "warning")
             ui().line("Время UTC (пояс ОС не определён): " + data["time"])
-    ui().line("Результат теста: " + {"ok": "успешно", "low_confirmed": "подтверждено снижение скорости", "low_unconfirmed": "низкая скорость без независимого подтверждения", "server_disagreement": "серверы показали разные результаты", "route_blocked": "измерение остановлено проверкой канала", "unavailable": "серверы недоступны"}.get(data["status"], data["status"]))
+    ui().line("Результат теста: " + {"ok": "успешно", "low_confirmed": "подтверждено снижение скорости", "low_unconfirmed": "низкая скорость без независимого подтверждения", "server_disagreement": "серверы показали разные результаты", "route_blocked": "измерение остановлено проверкой канала", "unavailable": "серверы недоступны", "calibrating": "накопление истории", "capacity_unverified": "номинальная скорость не подтверждена"}.get(data["status"], data["status"]))
     if "mixed_routing" in data.get("warnings", []):
         ui().line()
         ui().result("сервисы определения IP показали разные адреса.", "warning")
@@ -613,11 +637,17 @@ def first_test(compose, root):
                     "server_busy": "Измерительный сервер занят; повторите тест позже."}
     for reason in sorted(reasons - {None}):
         ui().result(explanations.get(reason, "Причина: " + reason + ". Подробности сохранены в истории."), "warning")
-    for name in ("primary", "confirmation"):
-        sample = data.get(name)
-        if sample:
-            group = GROUP_LABELS.get(sample.get("group"), "Сервер")
-            ui().line(f"  {sample['server']} ({group.lower()}): DL {sample['download']['mbps']} / UL {sample['upload']['mbps']} Mbps")
+    if data.get("schema_version") == 2:
+        for direction, label in (("download", "Загрузка"), ("upload", "Отдача")):
+            evidence = data["directions"][direction]
+            selected = evidence["selected"]
+            ui().line(f"  {label}: " + (f"{selected['mbps']} Мбит/с ({selected['server']})" if selected else "нет измерения") + f" — {evidence['channel_status']}")
+    else:
+        for name in ("primary", "confirmation"):
+            sample = data.get(name)
+            if sample:
+                group = GROUP_LABELS.get(sample.get("group"), "Сервер")
+                ui().line(f"  {sample['server']} ({group.lower()}): DL {sample['download']['mbps']} / UL {sample['upload']['mbps']} Mbps")
     return data
 
 
@@ -672,7 +702,7 @@ def install(root=ROOT, configure_only=False, reuse=False, recover=False, skip_fi
     # skip_first_test is a compatibility no-op for older management clients.
     layout.preflight(root)
     current = root / "config/local.json"
-    existing = validated(current) if current.exists() else copy.deepcopy(DEFAULT)
+    existing = validated(current) if current.exists() else fresh_config()
     facts = environment.discover(root)
     print_facts(facts)
     if not configure_only:

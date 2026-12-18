@@ -7,13 +7,26 @@ import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
+from dataclasses import asdict
+
+from .baseline import BaselinePolicy
 
 
 GROUPS = ("primary", "additional", "emergency")
 SERVER_FIELDS = {"id", "host", "ports", "min_download_mbps", "min_upload_mbps"}
 
 
+# Native measurements are selected by a complete measurement block. No
+# historical imports or schema migration are required for new installations.
+DEFAULT_MEASUREMENT = {
+    "nominal_mbps": {"download": 1000, "upload": 1000},
+    "yandex": True, "selectel": True,
+    "reserve_operators": {"hostkey-msk": "hostkey", "mts-msk": "mts", "ruweb-msk": "ruweb"},
+    "baseline": asdict(BaselinePolicy()),
+}
+
 DEFAULT = {
+    "measurement": None,
     "node": "stolas-node", "seconds": 10, "parallel": 4,
     "connect_timeout": 5, "process_timeout": 25, "cycle_timeout": 240,
     "attempts_per_server": 2, "busy_attempts_per_server": 9, "retry_delay": 2, "reserve_every": 8,
@@ -33,6 +46,16 @@ DEFAULT = {
              "min_download_mbps": 500, "min_upload_mbps": 300}]},
     },
 }
+
+
+def fresh_config():
+    """Defaults for a clean native-probe installation."""
+    cfg = copy.deepcopy(DEFAULT)
+    cfg.update(measurement=copy.deepcopy(DEFAULT_MEASUREMENT), seconds=15,
+               process_timeout=35, reserve_every=4)
+    cfg["route"]["public_ip_urls"] = [url for url in cfg["route"]["public_ip_urls"]
+                                      if url != "https://api.ipify.org"]
+    return cfg
 
 
 def migrate_servers(supplied):
@@ -145,4 +168,32 @@ def load(path=None):
     for key in ("interface", "gateway"):
         if r[key] is not None and (not isinstance(r[key], str) or not re.fullmatch(r"[\w.:-]{1,64}", r[key])):
             raise ValueError("Invalid route " + key)
+    measurement = cfg["measurement"]
+    if measurement is not None:
+        if not isinstance(measurement, dict) or measurement.keys() - DEFAULT_MEASUREMENT.keys():
+            raise ValueError("Invalid measurement configuration")
+        measurement = copy.deepcopy(DEFAULT_MEASUREMENT) | measurement
+        nominal = measurement["nominal_mbps"]
+        if (not isinstance(nominal, dict) or set(nominal) != {"download", "upload"} or
+                any(type(v) not in (int, float) or not math.isfinite(v) or not 0 < v <= 1000000 for v in nominal.values())):
+            raise ValueError("Invalid nominal speeds")
+        if any(type(measurement[k]) is not bool for k in ("yandex", "selectel")):
+            raise ValueError("Invalid provider flags")
+        operators = measurement["reserve_operators"]
+        if (not isinstance(operators, dict) or set(operators) != ids or
+                any(not isinstance(v, str) or not re.fullmatch(r"[a-z0-9_-]{1,64}", v) for v in operators.values())):
+            raise ValueError("Configure an operator for every iperf3 server")
+        policy = measurement["baseline"]
+        if not isinstance(policy, dict) or policy.keys() - DEFAULT_MEASUREMENT["baseline"].keys():
+            raise ValueError("Invalid baseline settings")
+        policy = DEFAULT_MEASUREMENT["baseline"] | policy
+        if any(type(policy[k]) is not int for k in ("window_days", "calibration_days", "min_samples")) or any(
+                type(policy[k]) not in (int, float) or not math.isfinite(policy[k])
+                for k in ("quantile", "normal_ratio", "warning_ratio", "degraded_ratio")):
+            raise ValueError("Invalid baseline settings")
+        BaselinePolicy(**policy)
+        measurement["baseline"] = policy
+        if measurement["yandex"] and cfg["process_timeout"] < cfg["seconds"] + 10:
+            raise ValueError("Native process_timeout must allow Yandex statistics startup")
+        cfg["measurement"] = measurement
     return cfg

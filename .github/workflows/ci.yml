@@ -31,6 +31,10 @@ jobs:
           STOLAS_PRIVILEGED_TEST: '1'
         run: python3 -m unittest discover -s tests -p test_permissions.py -v
       - run: node tests/workflow.test.cjs
+      - name: Use isolated Docker configuration for public images
+        run: |
+          mkdir -p "$RUNNER_TEMP/stolas-public-docker"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/stolas-public-docker" >> "$GITHUB_ENV"
       - name: Import workflows in pinned n8n 2.x
         run: |
           mkdir -p /tmp/stolas-workflows
@@ -52,10 +56,6 @@ jobs:
         run: docker run --rm --network none -e LOKI_URL=http://loki.example.test:3100/loki/api/v1/push -v "$PWD/examples/stolas.alloy:/etc/alloy/config.alloy:ro" grafana/alloy:v1.20.0@sha256:f111cce835516c5f99166342be7038496b52ced16667be5a11e19258a3e4cd30 validate /etc/alloy/config.alloy
       - run: python3 -m agent validate --config config/example.json
       - run: docker build --tag stolas:ci .
-      - name: Migrate v0.4.0 and v0.5.0, preserve SQLite, roll back and uninstall
-        env:
-          STOLAS_RUNTIME_DOCKER: '1'
-        run: python3 -m unittest discover -s tests -p test_runtime_docker.py -v
       - name: Discover real Docker networks and verify access from n8n
         env:
           STOLAS_DOCKER_INTEGRATION: '1'

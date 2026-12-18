@@ -1,14 +1,14 @@
 {
   "node": "stolas-node",
-  "seconds": 10,
+  "seconds": 15,
   "parallel": 4,
   "connect_timeout": 5,
-  "process_timeout": 25,
+  "process_timeout": 35,
   "cycle_timeout": 240,
   "attempts_per_server": 2,
   "busy_attempts_per_server": 9,
   "retry_delay": 2,
-  "reserve_every": 8,
+  "reserve_every": 4,
   "min_interval": 300,
   "history_limit": 10000,
   "bind_address": null,
@@ -16,7 +16,6 @@
     "mode": "required",
     "public_ip_urls": [
       "https://yandex.ru/internet/api/v0/ip",
-      "https://api.ipify.org",
       "https://ipv4.icanhazip.com",
       "https://checkip.amazonaws.com"
     ],
@@ -77,6 +76,28 @@
           "min_upload_mbps": 300
         }
       ]
+    }
+  },
+  "measurement": {
+    "nominal_mbps": {
+      "download": 1000,
+      "upload": 1000
+    },
+    "yandex": true,
+    "selectel": true,
+    "reserve_operators": {
+      "hostkey-msk": "hostkey",
+      "mts-msk": "mts",
+      "ruweb-msk": "ruweb"
+    },
+    "baseline": {
+      "window_days": 30,
+      "calibration_days": 7,
+      "min_samples": 40,
+      "quantile": 0.9,
+      "normal_ratio": 0.8,
+      "warning_ratio": 0.6,
+      "degraded_ratio": 0.4
     }
   }
 }
