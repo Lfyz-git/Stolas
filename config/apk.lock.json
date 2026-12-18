@@ -1,5 +1,19 @@
 {
   "base": "alpine:3.23.0@sha256:51183f2cfa6320055da30872f211093f9ff1d3cf06f39a0bdb212314c5dc7375",
+  "roots": [
+    "python3",
+    "iperf3",
+    "iproute2-minimal",
+    "ca-certificates",
+    "ca-certificates-bundle",
+    "alpine-baselayout",
+    "alpine-keys",
+    "apk-tools",
+    "busybox-binsh",
+    "musl-utils",
+    "scanelf",
+    "ssl_client"
+  ],
   "architectures": {
     "x86_64": [
       {
@@ -22,21 +36,21 @@
       },
       {
         "name": "apk-tools",
-        "version": "3.0.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-3.0.9-r0.apk",
-        "sha256": "f830a4d4fe7c4f66f24541aa591e39cbbdb459b9e5a76e67f5ef4d720c8c8961"
+        "version": "3.0.12-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-3.0.12-r0.apk",
+        "sha256": "ec0ed109ff268cfe63adfa4b1b1aa41b6c9afd002061152357158440f49f94f6"
       },
       {
         "name": "busybox",
-        "version": "1.37.0-r30",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-1.37.0-r30.apk",
-        "sha256": "2fea8c73710994099eaec6832b69a0f70163e0d6ee13848af3a5270a16d15c5c"
+        "version": "1.37.0-r34",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-1.37.0-r34.apk",
+        "sha256": "fa7fad070289ba79cc3c776f0f4155213a9dc004832ffea9bb8a780ca37ed163"
       },
       {
         "name": "busybox-binsh",
-        "version": "1.37.0-r30",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-binsh-1.37.0-r30.apk",
-        "sha256": "94f10cf3bb79f033d5ac86675312229e28a8a858fa7bfb5268675951b99466e7"
+        "version": "1.37.0-r34",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-binsh-1.37.0-r34.apk",
+        "sha256": "c05e9ff1e83dcaafa69e8b2cddd20d14333efd261b21942cd25eae91b73c6ec4"
       },
       {
         "name": "ca-certificates",
@@ -70,9 +84,9 @@
       },
       {
         "name": "libapk",
-        "version": "3.0.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libapk-3.0.9-r0.apk",
-        "sha256": "0a1a013c18c3ef007791bf68f86e5b27764a208e0836b8cd4c56cf222695e6fa"
+        "version": "3.0.12-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libapk-3.0.12-r0.apk",
+        "sha256": "2b86a00c770e770e92b0729ffac7bce8e4d96f636f8b4e1ebc58a3c9366786ac"
       },
       {
         "name": "libbz2",
@@ -88,9 +102,9 @@
       },
       {
         "name": "libcrypto3",
-        "version": "3.5.9-r1",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.9-r1.apk",
-        "sha256": "d155b548ac35f48823acc704184baa463bd86c4f59ea93aca5e8120f98902c9f"
+        "version": "3.5.10-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.10-r0.apk",
+        "sha256": "e36330f81a5177dcb9d77d14ea8a19563269a45d5bf7e8f8b6f4d54d4a51f86f"
       },
       {
         "name": "libelf",
@@ -106,9 +120,9 @@
       },
       {
         "name": "libffi",
-        "version": "3.8.2-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libffi-3.8.2-r0.apk",
-        "sha256": "8d470601a29ab4ed913f7c3e96e02f091f67fe1bb8808c19c13c5b6f4a165b13"
+        "version": "3.8.3-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libffi-3.8.3-r0.apk",
+        "sha256": "c988223d8d3c998f9e2e802f589dc4ee88f1f3288c4681780bfd4ae9175fe1c1"
       },
       {
         "name": "libgcc",
@@ -136,9 +150,9 @@
       },
       {
         "name": "libssl3",
-        "version": "3.5.9-r1",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.9-r1.apk",
-        "sha256": "4048fc08e315f235f3c7cf8b89532cfcb167edbb343299b158761966ad101b17"
+        "version": "3.5.10-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.10-r0.apk",
+        "sha256": "789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3"
       },
       {
         "name": "libstdc++",
@@ -190,21 +204,21 @@
       },
       {
         "name": "sqlite-libs",
-        "version": "3.53.4-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/sqlite-libs-3.53.4-r0.apk",
-        "sha256": "414be12c879052f4614a42a10fc12af67a88ba49e8e1e33f78cd9ddbbdb13fee"
+        "version": "3.54.1-r1",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/sqlite-libs-3.54.1-r1.apk",
+        "sha256": "803006cf2eb4bd494858afa517a04aeffa5a15073b77dfae4d7880a27350ecc9"
       },
       {
         "name": "ssl_client",
-        "version": "1.37.0-r30",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ssl_client-1.37.0-r30.apk",
-        "sha256": "50a3c346ad8b095c901dc6ccd12ecce9f7031a740f451b31fbea7ee401eca382"
+        "version": "1.37.0-r34",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ssl_client-1.37.0-r34.apk",
+        "sha256": "3b9f089cdf83b7191dd3f78ddfdc164d9e2f877df08948b712d91a95c2badc26"
       },
       {
         "name": "xz-libs",
-        "version": "5.8.4-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/xz-libs-5.8.4-r0.apk",
-        "sha256": "3c8cc415e88c2a097543d9ee828081ec1905e7d0f57a319c8896269b0e00a672"
+        "version": "5.8.5-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/xz-libs-5.8.5-r0.apk",
+        "sha256": "c3787b5f5704a95f5915731013eaf295683b3d0673d15e6252f6c1470d17431a"
       },
       {
         "name": "zlib",
@@ -240,21 +254,21 @@
       },
       {
         "name": "apk-tools",
-        "version": "3.0.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/apk-tools-3.0.9-r0.apk",
-        "sha256": "52e05730d7256ca321e48d618ebcdda270cf6c2522f2a27ce15c00201bfb75fa"
+        "version": "3.0.12-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/apk-tools-3.0.12-r0.apk",
+        "sha256": "40e6472b54e24be1b5c0baea52174aab20ae00657f9627c6c0bf11b1eaa3f1fa"
       },
       {
         "name": "busybox",
-        "version": "1.37.0-r30",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-1.37.0-r30.apk",
-        "sha256": "d3c919f1f142e41ba83c7dbcc392388f23f840dda6867719e660ebb9cc681254"
+        "version": "1.37.0-r31",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-1.37.0-r31.apk",
+        "sha256": "9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4"
       },
       {
         "name": "busybox-binsh",
-        "version": "1.37.0-r30",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-binsh-1.37.0-r30.apk",
-        "sha256": "311c832f7b05a545b8d18dbddff23b1d6d0c6085970735398064f91ed55cd575"
+        "version": "1.37.0-r31",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/busybox-binsh-1.37.0-r31.apk",
+        "sha256": "c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea"
       },
       {
         "name": "ca-certificates",
@@ -288,9 +302,9 @@
       },
       {
         "name": "libapk",
-        "version": "3.0.9-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libapk-3.0.9-r0.apk",
-        "sha256": "89fed5d57190643d3b146162773cca0efb8edc439f56b283fbfd4912a8f3a0da"
+        "version": "3.0.12-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libapk-3.0.12-r0.apk",
+        "sha256": "70d0b3505d9d2c83a712f2e57762845697fdd96829f0302b7f06396a16e5eb2c"
       },
       {
         "name": "libbz2",
@@ -306,9 +320,9 @@
       },
       {
         "name": "libcrypto3",
-        "version": "3.5.9-r1",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcrypto3-3.5.9-r1.apk",
-        "sha256": "719af95f8e01494aa8dd0e06e3af6d0eaf96cb816d13c52c81628e2780c1adae"
+        "version": "3.5.10-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libcrypto3-3.5.10-r0.apk",
+        "sha256": "233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650"
       },
       {
         "name": "libelf",
@@ -324,9 +338,9 @@
       },
       {
         "name": "libffi",
-        "version": "3.8.2-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libffi-3.8.2-r0.apk",
-        "sha256": "ce2e8dd29e1359747956434391dd7e6509cb733d1a83375f6a6ae0dd7edf707d"
+        "version": "3.8.3-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libffi-3.8.3-r0.apk",
+        "sha256": "989abaa6f097726b6165949a7ee40828bb55d01bf4a701f72bcc7c0d2a356a53"
       },
       {
         "name": "libgcc",
@@ -354,9 +368,9 @@
       },
       {
         "name": "libssl3",
-        "version": "3.5.9-r1",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libssl3-3.5.9-r1.apk",
-        "sha256": "c6e06484ab80e8c575b4c3c0e0cea34b350d8cbd35406e59e186ee1a3e0ebedf"
+        "version": "3.5.10-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libssl3-3.5.10-r0.apk",
+        "sha256": "ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b"
       },
       {
         "name": "libstdc++",
@@ -414,15 +428,15 @@
       },
       {
         "name": "ssl_client",
-        "version": "1.37.0-r30",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ssl_client-1.37.0-r30.apk",
-        "sha256": "990d82a6c4e3af70be12cc0ee09aa9ddfd30ac0ec71edad04b3fa158fd9ebe46"
+        "version": "1.37.0-r31",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ssl_client-1.37.0-r31.apk",
+        "sha256": "de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4"
       },
       {
         "name": "xz-libs",
-        "version": "5.8.4-r0",
-        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/xz-libs-5.8.4-r0.apk",
-        "sha256": "55cec0880e1d06049147cd295a7c8a2909a668fc58a00c187741f3a16c25c55d"
+        "version": "5.8.5-r0",
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/xz-libs-5.8.5-r0.apk",
+        "sha256": "4a14c05e188a22dc9c0c38159109504db1d5bf25155b81741832b411d9d1cfde"
       },
       {
         "name": "zlib",
