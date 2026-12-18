@@ -15,6 +15,7 @@
   "route": {
     "mode": "required",
     "public_ip_urls": [
+      "https://checkmyip.com/raw",
       "https://yandex.ru/internet/api/v0/ip",
       "https://ipv4.icanhazip.com",
       "https://checkip.amazonaws.com"

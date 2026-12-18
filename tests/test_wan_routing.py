@@ -7,7 +7,12 @@ import unittest
 from unittest.mock import patch
 
 from agent import events, probes
-from agent.config import DEFAULT
+from agent.config import DEFAULT, load, fresh_config
+from pathlib import Path
+import socket
+
+PUBLIC = socket.inet_ntoa(bytes([8, 8, 8, 8]))
+OTHER = socket.inet_ntoa(bytes([1, 1, 1, 1]))
 from agent.runner import Runner
 from agent.storage import Store
 
@@ -16,7 +21,7 @@ class WanRoutingTests(unittest.TestCase):
     def setUp(self):
         self.cfg = copy.deepcopy(DEFAULT)
         self.cfg.update(min_interval=0, retry_delay=0)
-        self.cfg["route"].update(expected_public_cidrs=["192.0.2.10/32"], min_confirmations=2)
+        self.cfg["route"].update(expected_public_cidrs=[PUBLIC + "/32"], min_confirmations=2)
         self.cfg["route"]["public_ip_urls"] = self.cfg["route"]["public_ip_urls"][:3]
         self.route = subprocess.CompletedProcess([], 0, '[{"dev":"eth0","gateway":"192.168.1.1"}]', "")
         self.tmp = tempfile.TemporaryDirectory()
@@ -40,8 +45,30 @@ class WanRoutingTests(unittest.TestCase):
             result = Runner(self.cfg, self.store).run()
         return result, measure
 
+    def test_default_order_and_saved_settings(self):
+        for cfg in (DEFAULT, fresh_config()):
+            self.assertEqual(cfg["route"]["public_ip_urls"][:2],
+                             ["https://checkmyip.com/raw", "https://yandex.ru/internet/api/v0/ip"])
+        route = self.cfg["route"]
+        route.update(public_ip_urls=["https://a.example.test", "https://b.example.test"],
+                     source_timeout=4, verification_timeout=11)
+        path = Path(self.tmp.name) / "settings.json"
+        path.write_text(json.dumps(self.cfg))
+        self.assertEqual(load(path)["route"], route)
+
+    def test_non_public_is_not_an_observation(self):
+        check = self.guard(["127.0.0.1", PUBLIC, PUBLIC])
+        self.assertTrue(check["verified"])
+        self.assertNotIn("warning", check)
+        self.assertEqual(check["sources"][0]["status"], "error")
+        self.assertEqual(check["sources"][0]["reason"], "invalid_public_ipv4")
+        with self.assertRaisesRegex(probes.ProbeError, "route_verification_unavailable"):
+            self.guard(["127.0.0.1"] * 3)
+        with self.assertRaisesRegex(probes.ProbeError, "route_public_ip_mismatch"):
+            self.guard(["127.0.0.1", OTHER, "10.0.0.1"])
+
     def test_vpn_then_two_allowed_sources_continue_without_false_verification(self):
-        data = self.guard(["198.51.100.1", "192.0.2.10", "192.0.2.10"])
+        data = self.guard([OTHER, PUBLIC, PUBLIC])
         self.assertEqual(data["verification_status"], "mixed")
         self.assertFalse(data["verified"])
         self.assertFalse(data["egress_verified"])
@@ -60,7 +87,7 @@ class WanRoutingTests(unittest.TestCase):
         self.assertEqual(warnings[0]["reason"], "mixed_routing")
 
     def test_no_allowed_ip_or_lte_cannot_start_measurement(self):
-        for values in (["198.51.100.1"] * 3, ["198.51.100.1", "203.0.113.1", "203.0.113.2"]):
+        for values in ([OTHER] * 3, [OTHER, "203.0.113.1", "203.0.113.2"]):
             with self.assertRaises(probes.ProbeError) as error:
                 self.guard(values)
             self.assertFalse(error.exception.details["egress_verified"])
@@ -69,7 +96,7 @@ class WanRoutingTests(unittest.TestCase):
             measure.assert_not_called()
 
     def test_unavailable_sources_and_insufficient_confirmations_fail_closed(self):
-        for values in ([probes.ProbeError("timeout")] * 3, ["192.0.2.10", probes.ProbeError("timeout"), probes.ProbeError("dns_error")]):
+        for values in ([probes.ProbeError("timeout")] * 3, [PUBLIC, probes.ProbeError("timeout"), probes.ProbeError("dns_error")]):
             with self.assertRaisesRegex(probes.ProbeError, "route_verification_unavailable"):
                 self.guard(values)
 
@@ -80,7 +107,7 @@ class WanRoutingTests(unittest.TestCase):
         source.assert_not_called()
 
     def test_mixed_routing_never_claims_confirmed_wan_degradation(self):
-        data = self.guard(["198.51.100.1", "192.0.2.10", "192.0.2.10"])
+        data = self.guard([OTHER, PUBLIC, PUBLIC])
         result, _ = self.cycle(data, low=True)
         self.assertEqual(result["status"], "low_confirmed")
         self.assertFalse(result["wan_alert"])

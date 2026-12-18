@@ -31,7 +31,7 @@ DEFAULT = {
     "connect_timeout": 5, "process_timeout": 25, "cycle_timeout": 240,
     "attempts_per_server": 2, "busy_attempts_per_server": 9, "retry_delay": 2, "reserve_every": 8,
     "min_interval": 300, "history_limit": 10000, "bind_address": None,
-    "route": {"mode": "required", "public_ip_urls": ["https://yandex.ru/internet/api/v0/ip", "https://api.ipify.org", "https://ipv4.icanhazip.com", "https://checkip.amazonaws.com"],
+    "route": {"mode": "required", "public_ip_urls": ["https://checkmyip.com/raw", "https://yandex.ru/internet/api/v0/ip", "https://api.ipify.org", "https://ipv4.icanhazip.com", "https://checkip.amazonaws.com"],
               "verification_timeout": 12, "source_timeout": 3, "min_confirmations": 1,
               "expected_public_cidrs": [], "interface": None, "gateway": None},
     "server_groups": {
