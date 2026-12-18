@@ -20,7 +20,7 @@ LAN_NETS = tuple(ipaddress.ip_network((int(ipaddress.IPv4Address(bytes(address))
                  for address, prefix in (((10, 0, 0, 0), 8), ((172, 16, 0, 0), 12), ((192, 168, 0, 0), 16)))
 PUBLIC_HOSTS = frozenset((
     'github.com', 'api.github.com', 'raw.githubusercontent.com', 'codeload.github.com',
-    'yandex.ru', 'api.ipify.org', 'ipv4.icanhazip.com', 'checkip.amazonaws.com',
+    'checkmyip.com', 'yandex.ru', 'api.ipify.org', 'ipv4.icanhazip.com', 'checkip.amazonaws.com',
     'docker.n8n.io', 'docs.n8n.io', 'dl-cdn.alpinelinux.org', 'grafana.com',
     'www.w3.org', 'download.docker.com', 'docker.io', 'api.telegram.org',
     'spd-rudp.hostkey.ru', 'mskst.st.mtsws.net', 'msk.speed.ruweb.net',

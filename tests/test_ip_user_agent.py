@@ -25,12 +25,28 @@ from agent.probe_worker import ProbeSession
 from agent.storage import Store
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+# Synthetic HTTP responses only. No requests are sent to these IPs.
+PUBLIC = socket.inet_ntoa(bytes([8, 8, 8, 8]))
+OTHER = socket.inet_ntoa(bytes([1, 1, 1, 1]))
+QUOTED = ('"' + PUBLIC + '"').encode()
 USER_AGENT = "Stolas/" + __version__
 
 
 class UserAgentTests(unittest.TestCase):
+    def test_non_public_witness(self):
+        for value in ("127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.0.1",
+                      "0.0.0.0", "192.0.2.1", "198.51.100.1", "203.0.113.1",
+                      *(socket.inet_ntoa(bytes(parts)) for parts in (
+                          (169, 254, 1, 1), (100, 64, 0, 1), (224, 0, 0, 1),
+                          (240, 0, 0, 1), (192, 0, 0, 8), (255, 255, 255, 255)))):
+            with self.subTest(value=value), patch.object(probes.urllib.request, "build_opener") as opener:
+                opener.return_value.open.return_value.__enter__.return_value = io.BytesIO(
+                    ('"' + value + '"').encode())
+                with self.assertRaisesRegex(probes.ProbeError, "invalid_public_ipv4"):
+                    probes._read_public_ip("https://example.test/ip", 1)
+
     def test_strict_response_formats(self):
-        for body, valid in [(b'203.0.113.4\n', True), (b'"198.51.100.7"', True),
+        for body, valid in [(PUBLIC.encode() + b'\n', True), (QUOTED, True),
                             (b'{"ip":"203.0.113.4"}', False), (b'"::1"', False),
                             (b'"203.0.113.4" trailing', False), (b'null', False),
                             (b'<html>203.0.113.4</html>', False), (b'123', False),
@@ -38,17 +54,17 @@ class UserAgentTests(unittest.TestCase):
             with self.subTest(body=body), patch.object(probes.urllib.request, "build_opener") as opener:
                 opener.return_value.open.return_value.__enter__.return_value.read.return_value = body
                 if valid:
-                    self.assertIn(probes._read_public_ip("https://example.test", 1), ("203.0.113.4", "198.51.100.7"))
+                    self.assertIn(probes._read_public_ip("https://example.test", 1), (PUBLIC,))
                 else:
                     with self.assertRaisesRegex(probes.ProbeError, "invalid_ipv4"):
                         probes._read_public_ip("https://example.test", 1)
 
 
     def test_request_carries_version_without_relaxing_transport(self):
-        for body in (b'192.0.2.1', b'"192.0.2.1"'):
+        for body in (PUBLIC.encode(), QUOTED):
             with patch.object(probes.urllib.request, "build_opener") as build:
                 build.return_value.open.return_value.__enter__.return_value = io.BytesIO(body)
-                self.assertEqual(probes._read_public_ip("https://example.test/ip", 3), "192.0.2.1")
+                self.assertEqual(probes._read_public_ip("https://example.test/ip", 3), PUBLIC)
             handlers = build.call_args.args
             self.assertIsInstance(handlers[0], urllib.request.ProxyHandler)
             self.assertEqual(handlers[0].proxies, {})
@@ -76,7 +92,7 @@ class LocalHttpsProbeTests(unittest.TestCase):
                 if self.headers.get("User-Agent") != USER_AGENT or self.path == "/slow":
                     time.sleep(3.5)
                 self.send_response(200)
-                body = b'"192.0.2.1"'
+                body = QUOTED
                 if self.path == "/transition" and responses:
                     body = responses.pop(0)
                 self.send_header("Content-Length", str(len(body)))
@@ -127,7 +143,7 @@ class LocalHttpsProbeTests(unittest.TestCase):
     def route_config(self, paths):
         cfg = copy.deepcopy(DEFAULT)
         cfg["route"].update(public_ip_urls=[self.base + path for path in paths],
-                             expected_public_cidrs=["192.0.2.1/32"], source_timeout=3)
+                             expected_public_cidrs=[PUBLIC + "/32"], source_timeout=3)
         return cfg
 
     @unittest.skipUnless(shutil.which("ip"), "Real route lookup requires iproute2")
@@ -178,7 +194,7 @@ class LocalHttpsProbeTests(unittest.TestCase):
         for check in sample["route_checks"]:
             self.assertTrue(check["verified"])
             self.assertEqual(check["sources"][0]["reason"], "timeout")
-            self.assertEqual(check["sources"][1]["ip"], "192.0.2.1")
+            self.assertEqual(check["sources"][1]["ip"], PUBLIC)
 
     @unittest.skipUnless(shutil.which("ip"), "Real route lookup requires iproute2")
     def test_session_stalled_witness_retires_worker_after_successful_fallback(self):
@@ -229,7 +245,7 @@ class LocalHttpsProbeTests(unittest.TestCase):
         for changed_check in (1, 2, 3):
             with self.subTest(changed_check=changed_check):
                 self.requests.clear()
-                self.responses[:] = [b'"192.0.2.1"'] * changed_check + [b'"198.51.100.1"']
+                self.responses[:] = [QUOTED] * changed_check + [OTHER.encode()]
                 cfg = self.route_config(["/transition"])
                 cfg.update(min_interval=0, retry_delay=0)
                 cfg["server_groups"]["primary"]["servers"][0]["host"] = "127.0.0.1"

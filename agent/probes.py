@@ -66,6 +66,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _public_ipv4(value):
+    ip = ipaddress.IPv4Address(value)
+    # Some Python versions classify multicast and special-purpose prefixes
+    # as global. A public WAN witness must report a usable unicast address.
+    if (not ip.is_global or ip.is_multicast or ip.is_reserved
+            or (ip.packed[:3] == bytes((192, 0, 0)) and ip.packed[3] not in (9, 10))):
+        raise ProbeError("invalid_public_ipv4")
+    return str(ip)
+
+
 def _read_public_ip(url, timeout):
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -79,7 +89,7 @@ def _read_public_ip(url, timeout):
                 value = json.loads(value)
             if not isinstance(value, str):
                 raise ValueError("Expected an IPv4 string")
-            return str(ipaddress.IPv4Address(value))
+            return _public_ipv4(value)
     except urllib.error.HTTPError:
         raise ProbeError("http_error") from None
     except urllib.error.URLError as error:
@@ -142,7 +152,7 @@ def _guard(cfg, address, timeout=None):
                 continue
             witness_started = time.monotonic()
             try:
-                value = probe_public_ip(url, min(r["source_timeout"], remaining / (len(r["public_ip_urls"]) - index)))
+                value = _public_ipv4(probe_public_ip(url, min(r["source_timeout"], remaining / (len(r["public_ip_urls"]) - index))))
                 observations.append(value)
                 matches = any(ipaddress.IPv4Address(value) in ipaddress.IPv4Network(n) for n in r["expected_public_cidrs"])
                 witness.update(status="ok", ip=value, allowed=matches)
