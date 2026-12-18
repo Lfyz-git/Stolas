@@ -1,0 +1,42 @@
+name: Promote verified Stolas v0.7.0
+on:
+  push:
+    branches: ['release/promote-v0.7.0']
+    paths: ['.github/workflows/promote-v0.7.0.yml']
+permissions:
+  contents: write
+jobs:
+  promote:
+    if: github.repository == 'Lfyz-git/Stolas' && github.actor == 'Lfyz-git'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify published assets and promote in place
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          tag=v0.7.0
+          test "$(gh api "$repo/commits/$tag" --jq .sha)" = '7d04c433a6b976b2055fdc27f4415aa73c52bcce'
+          test "$(gh api "$repo/pulls/60" --jq .merged)" = true
+          gh api "$repo/releases/tags/$tag" > before.json
+          jq -e '.draft == false and .tag_name == "v0.7.0" and ([.assets[].name]|sort) == ["SHA256SUMS","stolas-v0.7.0.tar.gz"]' before.json
+          gh release download "$tag" -p SHA256SUMS -p stolas-v0.7.0.tar.gz
+          grep -Ex '[0-9a-f]{64}  stolas-v0\.7\.0\.tar\.gz' SHA256SUMS | sha256sum -c -
+          sha256sum stolas-v0.7.0.tar.gz
+          id=$(jq -r .id before.json)
+          gh api --method PATCH "$repo/releases/$id" -F prerelease=false -f make_latest=true --jq '[.html_url,.prerelease]'
+          for i in {1..10}; do
+            gh api "$repo/releases/latest" > after.json
+            if jq -e --slurpfile old before.json '
+              .id == $old[0].id and .prerelease == false and .draft == false and
+              .tag_name == "v0.7.0" and
+              ([.assets[]|[.id,.size,.digest]]|sort) == ([$old[0].assets[]|[.id,.size,.digest]]|sort)' after.json; then
+              echo "Latest v0.7.0 verified, release and assets unchanged"
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
