@@ -3,11 +3,68 @@ on:
   pull_request:
     branches: [main]
     paths: ['.github/workflows/release-v0.7.0.yml', 'config/apk*.lock*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v0.7.0.yml']
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.head_ref == 'release/v0.7.0' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Package verified dependencies and build offline
+        run: |
+          mkdir -p "$RUNNER_TEMP/public-docker"
+          export DOCKER_CONFIG="$RUNNER_TEMP/public-docker"
+          python3 tools/check_publication.py
+          python3 tools/package_release.py --version v0.7.0 --output dist/v0.7.0
+          cd dist/v0.7.0
+          sha256sum -c SHA256SUMS
+          tar -xzf stolas-v0.7.0.tar.gz
+          cd Stolas-v0.7.0
+          test -f config/apk/BUNDLED
+          python3 tools/lock_apk.py --check
+          docker build --no-cache --network=none -t stolas:release-check .
+          docker run --rm --network none --entrypoint /bin/sh stolas:release-check -c 'test -x /usr/local/bin/stolas-probe'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stolas-release
+          if-no-files-found: error
+          path: |
+            dist/v0.7.0/stolas-v0.7.0.tar.gz
+            dist/v0.7.0/SHA256SUMS
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: stolas-release
+      - name: Publish only the merged release PR tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          test "$(gh api repos/$GH_REPO/pulls/59 --jq .merge_commit_sha)" = "$GITHUB_SHA"
+          head=$(gh api repos/$GH_REPO/pulls/59 --jq .head.sha)
+          test "$(gh api repos/$GH_REPO/git/commits/$head --jq .tree.sha)" = "$(gh api repos/$GH_REPO/git/commits/$GITHUB_SHA --jq .tree.sha)"
+          test "$(gh api repos/$GH_REPO/branches/main --jq .commit.sha)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+          test -z "$(gh api repos/$GH_REPO/git/matching-refs/tags/v0.7.0 --jq '.[] | select(.ref=="refs/tags/v0.7.0") | .ref')"
+          gh release create v0.7.0 --target "$GITHUB_SHA" --prerelease --title "Stolas v0.7.0" \
+            --notes "Native Go measurements with Yandex, Selectel and iperf3 fallback. Separate download and upload results, historical baselines and WAN IPv4 validation. Existing configurations retain their settings. Use stolas-v0.7.0.tar.gz with SHA256SUMS for installation. Tested on x86_64 only." \
+            stolas-v0.7.0.tar.gz SHA256SUMS
+  acceptance:
+    needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -15,7 +72,6 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          python3 tools/lock_apk.py
-          cat config/apk-*.lock
-          git diff --stat -- config
-          git diff --exit-code --quiet -- config
+          mkdir -p "$RUNNER_TEMP/public-docker"
+          export DOCKER_CONFIG="$RUNNER_TEMP/public-docker"
+          STOLAS_PUBLISHED_RELEASE=v0.7.0 STOLAS_RELEASE_ARCH=x86_64 python3 -m unittest discover -s tests -p test_published_release.py -v
